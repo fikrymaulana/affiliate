@@ -44,9 +44,11 @@ WF-04 tracks the newest `createdAt` it has seen; it uses the database's clock, n
 4. **Create two credentials** in n8n (Settings → Credentials), with exactly these names:
    - *Header Auth* `Autopilot API (automation key)`: name `Authorization`, value `Bearer <key from step 1>`
    - *Telegram API* `Autopilot Telegram bot`: the bot token
-5. **Import the workflows** (inactive):
+5. **Import the workflows** (inactive), one file per command. The exports share tags by name. A single `--separate` import runs in one transaction and tries to create the same tag twice, so nothing imports (verified on 2.49.9).
    ```sh
-   podman exec affiliate-n8n n8n import:workflow --separate --input=/opt/affiliate-n8n-specs/workflows
+   for f in n8n/workflows/*.json; do
+     podman exec affiliate-n8n n8n import:workflow --input=/opt/affiliate-n8n-specs/workflows/$(basename "$f")
+   done
    ```
 6. **Link the credentials.** Open each workflow and select the two credentials on any node that shows one as missing, then save. Run it once by hand and check the result.
 7. **Activate** the workflows you want. WF-00 doesn't need activating: n8n calls it as the error workflow.
@@ -61,4 +63,6 @@ Checked by tests against the API and its spec:
 - the graphs are connected, and polling loops are bounded
 - the Code nodes compile
 
-**Not yet verified inside n8n itself:** importing, credential linking and executing against the local API. The n8n image can't be pulled until Docker Hub accepts the pull (`podman login docker.io`). Track this in `docs/verification-record.md`.
+Verified inside n8n 2.49.9 on the `kenia` deployment (2026-12-16): import, credentials, a manual WF-01 run with its Telegram message, and scheduled WF-04 runs. See `docs/verification-record.md`.
+
+Credentials can also be created without the editor. Import them with `n8n import:credentials`, using the ids the nodes reference (`autopilot-api-key`, `autopilot-telegram`); n8n encrypts the data on import. Workflows are switched on with `n8n publish:workflow --id=<id>`, and a running n8n picks the change up without a restart.

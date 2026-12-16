@@ -1,0 +1,17 @@
+[Unit]
+Description=Affiliate Autopilot stack (podman compose)
+Wants=network-online.target podman.socket
+After=network-online.target podman.socket
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/apps/affiliate-autopilot
+# Services are listed so a missing image (e.g. n8n before it is pulled) cannot block the rest.
+Environment="SERVICES=postgres redis n8n migrate api worker"
+ExecStart=/bin/sh -c "exec /usr/bin/podman compose --profile app up -d --no-build $SERVICES"
+ExecStop=/usr/bin/podman compose --profile app stop
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

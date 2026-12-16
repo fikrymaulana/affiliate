@@ -53,6 +53,18 @@ Production loads configuration from the environment only; `.env` is read in deve
    ```
 8. Take the first backup and do a restore drill (see `docs/BACKUP-RESTORE.md`). Then sign the deployment checklist.
 
+### Rootless Podman host (no sudo)
+
+How the home server `kenia` (192.168.3.9, Ubuntu 24.04, Podman 4.9 with docker-compose 1.29) runs it:
+- **Code:** a bare repository at `~/git/affiliate-autopilot.git` (the `vps` remote), checked out at `~/apps/affiliate-autopilot`. The `.env` there is mode 0600 and pins `APP_VERSION`. Postgres and Redis use host ports 15432 and 16379.
+- **Images:** built on the host with `podman build --format docker --target {api,worker} -t localhost/affiliate-autopilot-{api,worker}:$APP_VERSION .`. Name the services in `compose up`: without names, compose also pulls n8n.
+- **Boot:** `loginctl enable-linger` keeps user services running without a login. `podman-restart.service` only restarts `restart: always` containers, so `infra/systemd/affiliate-autopilot.service` runs `compose up` at boot instead. Its `SERVICES` line lists what it starts.
+- **Backups:** `infra/systemd/affiliate-autopilot-backup.{service,timer}` runs `pnpm backup --data-container affiliate-api` daily at 02:30 Asia/Jakarta, with `.env` injected through `EnvironmentFile`. The host's system Node is too old, so Node 24 lives in `~/.local/opt/node`, with pnpm installed under it.
+- **Units:** install them into `~/.config/systemd/user/`, then run `systemctl --user daemon-reload && systemctl --user enable --now affiliate-autopilot.service affiliate-autopilot-backup.timer`.
+- **Access:** Tailscale `serve` proxies HTTPS to `127.0.0.1:3000` (`TRUST_PROXY_HOPS=1`), and `PUBLIC_BASE_URL` is that HTTPS address. The n8n editor is reached through an SSH tunnel (`ssh -L 5678:127.0.0.1:5678 fikry@kenia.tailf651f.ts.net`, which works from any network on the tailnet).
+
+Upgrade on this host: `git push vps main`. Then, on the host: `git pull`, back up, build with the new tag, set `APP_VERSION` in `.env`, and run `systemctl --user restart affiliate-autopilot`.
+
 ## Upgrades
 
 1. Read the release notes and check for new migrations: `git diff --stat <old>..<new> -- database/migrations`.

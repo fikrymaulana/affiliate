@@ -51,5 +51,6 @@ Repeat it every quarter, and after any change to the backup tooling. Record each
 |---|---|---|
 | 2026-12-16 | Throwaway database with real traffic through the live API and worker: discovery for both markets, reports, exceptions, an owner CSV import | Backup: 4 encrypted artifacts, mode 0600. Restored into new databases and a new directory: all 19 non-empty tables had identical row counts (42 products, 42 observations, 40 scores, 37 capability rows, 11 audit entries, 10 idempotency records, …). The ledger was verified against the migration files; the evidence file was byte-identical. A backup with one byte altered was refused before any database was created. |
 | 2026-12-16 | Data archived from inside a running container (`--data-container`) | Restored files identical to the source |
+| 2026-12-16 | First production backup on `kenia`, taken by the systemd timer's service | Restored into `drill_app` and `drill_n8n`. The ledger was verified, all 33 tables had identical row counts, and the data directory was restored. Drill databases dropped afterwards. |
 
 Unit tests cover the encryption: round trip, wrong key, an altered byte, truncation, an empty payload, and key validation (`packages/database/test/backup.test.ts`).

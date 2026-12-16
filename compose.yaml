@@ -43,7 +43,8 @@ services:
       retries: 5
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:2.49.9
+    # Docker Hub directly: docker.n8n.io forwards there but does not use a `podman login docker.io`.
+    image: docker.io/n8nio/n8n:2.49.9
     container_name: affiliate-n8n
     restart: unless-stopped
     depends_on:

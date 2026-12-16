@@ -1,0 +1,11 @@
+[Unit]
+Description=Affiliate Autopilot encrypted backup (docs/BACKUP-RESTORE.md)
+Requires=affiliate-autopilot.service
+After=affiliate-autopilot.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/apps/affiliate-autopilot
+EnvironmentFile=%h/apps/affiliate-autopilot/.env
+Environment=PATH=%h/.local/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/opt/node/bin/pnpm backup --data-container affiliate-api
