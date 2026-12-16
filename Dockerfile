@@ -1,6 +1,7 @@
 # Application images (Podman or Docker). compose.yaml builds them in the `app` profile.
 #   podman build --format docker --target api    -t affiliate-autopilot-api .
 #   podman build --format docker --target worker -t affiliate-autopilot-worker .
+#   podman build --format docker --target web    -t affiliate-autopilot-web .
 # `--format docker` keeps HEALTHCHECK; Podman's default OCI format drops it.
 # Mount a volume at DATA_DIR (default /app/.data): import evidence is written there.
 # Migrations run from the api image:
@@ -45,3 +46,12 @@ USER root
 RUN apk add --no-cache ffmpeg font-noto
 USER node
 CMD ["node", "apps/worker/dist/main.js"]
+
+FROM runtime AS web
+# The dashboard reaches data only through the API; it gets no database or Redis secrets.
+ENV WEB_HOST=0.0.0.0 \
+    WEB_PORT=3001
+EXPOSE 3001
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3001/healthz >/dev/null || exit 1
+CMD ["node", "apps/web/dist/server.js"]

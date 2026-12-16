@@ -10,6 +10,7 @@ import { LocalFsBlobStore } from '@autopilot/storage';
 import type { PublishingSettings } from '@autopilot/domain';
 import { buildApp } from '../src/app.js';
 import { HttpMetrics } from '../src/metrics.js';
+import type { RateLimitStore, RateLimits } from '../src/plugins/rate-limit.js';
 import { captureLogger } from './helpers.js';
 import { validateResponse } from './spec.js';
 
@@ -53,7 +54,11 @@ function serverError(lines: string[]): string {
 
 /** A migrated database, the full API and one API key per role. */
 export async function createHarness(
-  options: { publishing?: Partial<PublishingSettings> } = {},
+  options: {
+    publishing?: Partial<PublishingSettings>;
+    rateLimit?: { redis: RateLimitStore; limits: RateLimits };
+    sessionTtlMs?: number;
+  } = {},
 ): Promise<Harness> {
   const db = await createTestDatabase({ migrate: true });
   const store = new PgApiClientStore(db.pool);
@@ -67,6 +72,8 @@ export async function createHarness(
     logger,
     apiClients: store,
     health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
+    ...(options.rateLimit ? { rateLimit: options.rateLimit } : {}),
+    ...(options.sessionTtlMs ? { sessionTtlMs: options.sessionTtlMs } : {}),
     domain: {
       pool: db.pool,
       settings: {

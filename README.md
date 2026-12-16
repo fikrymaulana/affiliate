@@ -52,7 +52,11 @@ pnpm db:migrate               # apply database/migrations to POSTGRES_DB (idempo
 pnpm apikey create --name owner --role owner   # prints the key once; store it securely
 pnpm dev:api                  # http://127.0.0.1:3000/v1/health
 pnpm dev:worker
+pnpm users create --username owner --role owner   # prompts for a password (12+ characters)
+pnpm dev:web                  # dashboard on http://127.0.0.1:3001 (set WEB_SECURE_COOKIE=false outside localhost)
 ```
+
+The dashboard (`apps/web`) is a server-rendered client of the API: product ranking and CSV import, script review and approval, video preview, publications, exceptions, reports, campaigns and the emergency stop. People log in with a username and password (`pnpm users`); the browser holds only an encrypted, HttpOnly session cookie, never an API key.
 
 | Command | Purpose |
 |---|---|
@@ -61,6 +65,7 @@ pnpm dev:worker
 | `pnpm build` | Compile every package to `dist/` |
 | `pnpm db:status` | Applied and pending migrations |
 | `pnpm apikey list` / `pnpm apikey revoke --name <name>` | Manage API clients (roles: `owner`, `reviewer`, `automation`) |
+| `pnpm users create\|set-password\|disable\|enable\|list` | Manage dashboard users (`owner` or `reviewer`); a password change or disable ends their sessions |
 | `pnpm backup` / `pnpm restore --from <dir> --database <new>` | Encrypted backup and verified restore (`docs/BACKUP-RESTORE.md`) |
 | `pnpm smoke` | Staging smoke test against a running deployment (`SMOKE_API_KEY`, `--base`) |
 | `pnpm audit:deps` | Dependency vulnerability audit |
@@ -79,13 +84,14 @@ Content: `content-generation` runs create draft packages from evidence. A person
 
 Each row is validated against the market; rejected rows are listed in the response with the reason. Product, analytics, order and statement rows need an `observedAt` timestamp. Accepted columns: `IMPORT_COLUMNS` in `packages/domain/src/imports.ts`.
 
-Container images: see the header of `Dockerfile` (`podman build --format docker --target api|worker`).
+Container images: see the header of `Dockerfile` (`podman build --format docker --target api|worker|web`).
 
 Source layout:
 
 ```text
 apps/api            Fastify HTTP API (/v1), auth, error handling, health
 apps/worker         BullMQ workers (registered from Phase 3), kill-switch guard
+apps/web            Dashboard: server-rendered pages over the API, username/password sessions
 packages/config     Environment validation
 packages/contracts  Zod schemas mirroring openapi/openapi.yaml
 packages/database   Pool, migration runner, control switches, API clients

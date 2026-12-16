@@ -464,6 +464,22 @@ As specified. Additionally:
   - Rebuilding and smoke-testing the container images: deferred because the build machine has about 1.4 GB free.
 - **Deferred by decision:** MinIO/S3 (I-6), until a deployment target needs remote storage; `DATA_DIR` is a backed-up volume.
 
+### Phase 9: Dashboard (`apps/web`)
+
+**Status (2026-12-17): built and tested; deployment to `kenia` follows the owner's go-ahead.**
+
+Architecture change, approved by the owner before building:
+- `apps/web` is a server-rendered client of the API. It has no database access; every action goes through the same endpoints, roles, idempotency keys and audit log as n8n, so the publishing gate applies unchanged.
+- **Login** (owner's choice: username and password): migration 011 adds `dashboard_users` (scrypt hashes, roles `owner`/`reviewer`). `POST /v1/sessions` issues a session key in `api_clients` that expires after 12 hours; `DELETE /v1/sessions/current` revokes it. The audit log names the user through the session's client name.
+- The browser holds only an AES-256-GCM sealed, HttpOnly, `SameSite=Strict`, `Secure` cookie; every form carries a CSRF token and refuses cross-site posts.
+- One API addition for previews: `GET /v1/videos/{id}/file` with byte ranges. OpenAPI 1.7.0.
+
+Exit criteria:
+- [x] Login, logout, expiry, lockout (10 failures per username per 15 minutes, plus the per-IP limit), password change and disable end sessions (`apps/api/test/sessions.int.test.ts`).
+- [x] Every page and action against the real API (`apps/web/test/web.int.test.ts`): redirect guard, CSRF and cross-site refusal, role limits, CSV import with hostile text, approval, video relay with ranges, emergency stop and resume, exceptions, campaigns, logout revocation.
+- [x] Headless Chrome click-through at desktop and phone width in both themes: no console errors, no horizontal overflow, tap targets at least 44px, keyboard skip link and phone menu with Escape, video playback (1080×1920, 20 s).
+- [ ] Deployed on `kenia` behind Tailscale (`/` dashboard, `/v1` API) and the owner's user created.
+
 ## 3. Parallel track R: real integrations (owner-driven, optional)
 
 Starts any time after Phase 3 exists, because adapters need the contract-test suite. Each step is gated on evidence recorded in `verification-record.md`.
@@ -483,8 +499,8 @@ Starts any time after Phase 3 exists, because adapters need the contract-test su
 | # | Decision | Recommendation | Blocks |
 |---|---|---|---|
 | Q1 | Real LLM provider for content generation (paid) | Defer. The mock is enough through M2. Pick before any real content is wanted. | Phase 5 real output only |
-| Q2 | Auth model | Hashed API keys per client + roles now. Human login later. | Phase 1 |
-| Q3 | Dashboard | Server-rendered read-only report pages in the API (smallest). A full `apps/web` comes later if needed. | Phase 7 |
+| Q2 | Auth model | Hashed API keys per client + roles now. Human login later. **Decided 2026-12-17:** dashboard users log in with username and password; a login issues a 12-hour session key in `api_clients`, so the API keeps one auth mechanism. | Phase 1, Phase 9 |
+| Q3 | Dashboard | Server-rendered read-only report pages in the API (smallest). A full `apps/web` comes later if needed. **Done 2026-12-17:** `apps/web` (Phase 9). | Phase 7, Phase 9 |
 | Q4 | Notification channel | Whichever you already use (Telegram/Slack/email) via n8n | Phase 7 |
 | Q5 | Object storage | MinIO locally. An S3-compatible provider in prod (private bucket, `FILE_UPLOAD` to TikTok). | Phase 5 |
 | Q6 | Monthly budget ceiling per market | Needed before any paid provider is enabled | Q1, Phase 6 costs |

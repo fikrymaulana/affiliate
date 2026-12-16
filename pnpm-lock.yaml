@@ -236,6 +236,34 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  apps/web:
+    dependencies:
+      '@autopilot/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@autopilot/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@autopilot/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@autopilot/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@autopilot/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@autopilot/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+
   apps/worker:
     dependencies:
       '@autopilot/config':

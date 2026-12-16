@@ -31,6 +31,18 @@ export {
   secretMatches,
 } from './api-clients.js';
 export type { ApiClient, ApiClientRole, ApiClientStore, ParsedApiKey } from './api-clients.js';
+export {
+  checkPasswordPolicy,
+  hashPassword,
+  MIN_PASSWORD_LENGTH,
+  normalizeUsername,
+  PasswordPolicyError,
+  PgDashboardUserStore,
+  SESSION_TTL_MS,
+  validUsername,
+  verifyPassword,
+} from './dashboard-users.js';
+export type { DashboardRole, DashboardSession, DashboardUser } from './dashboard-users.js';
 
 /** `MIGRATIONS_DIR` if set (container images), else `<repo>/database/migrations`. */
 export function defaultMigrationsDir(env: NodeJS.ProcessEnv = process.env): string {

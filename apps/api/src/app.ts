@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import type { ApiClientStore, Pool } from '@autopilot/database';
+import { PgDashboardUserStore, type ApiClientStore, type Pool } from '@autopilot/database';
 import type { Logger } from '@autopilot/observability';
 import './types.js';
 import { auth } from './plugins/auth.js';
@@ -18,6 +18,8 @@ import { routeKit, type DomainSettings } from './routes/kit.js';
 import { operationsRoutes } from './routes/operations.js';
 import { publishingRoutes } from './routes/publishing.js';
 import { reportViewRoutes } from './routes/report-views.js';
+import { sessionRoutes } from './routes/sessions.js';
+import { videoFileRoutes } from './routes/video-files.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -36,6 +38,8 @@ export interface AppDependencies {
   rateLimit?: { redis: RateLimitStore; limits: RateLimits; now?: () => number };
   /** Reverse-proxy hops to trust for the client IP (Fastify `trustProxy`); 0 trusts none. */
   trustProxyHops?: number;
+  /** Dashboard session lifetime; defaults to 12 hours (tests shorten it). */
+  sessionTtlMs?: number;
   /** Extra routes registered under /v1 (used by tests). */
   routes?: (app: FastifyInstance) => void | Promise<void>;
 }
@@ -93,6 +97,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         operationsRoutes(kit);
         importRoutes(kit);
         reportViewRoutes(v1, deps.domain.pool, deps.domain.settings.reportLinks);
+        videoFileRoutes(v1, deps.domain.pool, deps.domain.settings.blobs);
+        sessionRoutes(v1, {
+          users: new PgDashboardUserStore(deps.domain.pool),
+          ...(deps.rateLimit ? { redis: deps.rateLimit.redis } : {}),
+          ...(deps.sessionTtlMs ? { sessionTtlMs: deps.sessionTtlMs } : {}),
+        });
       }
       await deps.routes?.(v1);
     },

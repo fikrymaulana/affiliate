@@ -66,6 +66,10 @@ describe('registered routes match openapi.yaml', () => {
     );
     implemented.add('GET /health');
     implemented.add('GET /report-views/{reportId}');
+    // Raw routes (non-JSON or authentication responses), covered by their own tests.
+    implemented.add('GET /videos/{videoId}/file');
+    implemented.add('POST /sessions');
+    implemented.add('DELETE /sessions/current');
     const missing = operations
       .map((op) => `${op.method} ${op.path}`)
       .filter((key) => !implemented.has(key) && !(key in DEFERRED));

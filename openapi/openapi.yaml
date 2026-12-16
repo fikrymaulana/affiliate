@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.6.0
+  version: 1.7.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -17,6 +17,8 @@ info:
     - `x-roles` lists the API-client roles allowed to call an operation. `operator_agent` is reserved
       for a future, separately verified Muse connector and is read-only.
     - Enumerations mirror the CHECK constraints in `database/migrations/004_schema_reconciliation.sql`.
+    - Dashboard users (1.7.0) log in with `POST /sessions` and receive a session key that is used
+      like any API key (Bearer) until it expires (12 hours) or `DELETE /sessions/current` ends it.
 servers:
   - url: http://localhost:3000/v1
 security:
@@ -41,6 +43,7 @@ tags:
   - name: Agent
   - name: Jobs
   - name: Reports
+  - name: Sessions
   - name: Exceptions
   - name: Audit
 
@@ -1009,6 +1012,36 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /videos/{videoId}/file:
+    get:
+      tags: [Videos]
+      operationId: getVideoFile
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Download the rendered MP4 (supports byte ranges for in-browser playback)
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+        - in: header
+          name: Range
+          required: false
+          schema: { type: string, example: "bytes=0-1023" }
+      responses:
+        "200":
+          description: The whole file
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "206":
+          description: The requested byte range
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "416":
+          description: Range not satisfiable
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   # ------------------------------------------------------------------ Affiliate links
   /affiliate-links:
     get:
@@ -1637,6 +1670,56 @@ paths:
           content:
             text/html:
               schema: { type: string }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  # ------------------------------------------------------------------ Dashboard sessions
+  /sessions:
+    post:
+      tags: [Sessions]
+      operationId: createSession
+      security: []
+      summary: Log in to the dashboard with a username and password
+      description: |
+        Returns a session key that works like an API key with the user's role until `expiresAt`
+        (12 hours). Wrong credentials, an unknown user and a disabled user all get the same 401,
+        which also counts toward the per-IP failed-authentication limit. Ten failures for one
+        username refuse that username for 15 minutes (429). No Idempotency-Key: there is no
+        client yet to scope it to. Users are managed with `pnpm users` on the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 64 }
+                password: { type: string, minLength: 1, maxLength: 1024 }
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /sessions/current:
+    delete:
+      tags: [Sessions]
+      operationId: deleteCurrentSession
+      x-roles: [owner, reviewer]
+      summary: Log out, revoking the session key that makes the request
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Session ended
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # ------------------------------------------------------------------ Exceptions
@@ -2515,6 +2598,20 @@ components:
         nextCursor: { $ref: "#/components/schemas/NextCursor" }
 
     # ---------------- videos
+    Session:
+      type: object
+      additionalProperties: false
+      required: [token, expiresAt, user]
+      properties:
+        token: { type: string, description: "Session key; send as `Authorization: Bearer <token>`. Shown once." }
+        expiresAt: { type: string, format: date-time }
+        user:
+          type: object
+          additionalProperties: false
+          required: [username, role]
+          properties:
+            username: { type: string }
+            role: { type: string, enum: [owner, reviewer] }
     Video:
       type: object
       required: [id, contentId, market, renderStatus, createdAt]

@@ -33,6 +33,9 @@
     },
     {
       "path": "apps/worker/tsconfig.build.json"
+    },
+    {
+      "path": "apps/web/tsconfig.build.json"
     }
   ]
 }

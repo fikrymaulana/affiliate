@@ -149,3 +149,10 @@ export const AuditLog = z.object({
   createdAt: DateTime,
 });
 export const AuditLogPage = page(AuditLog);
+
+/** A dashboard login (`POST /sessions`): a session key usable as a Bearer token until expiry. */
+export const Session = z.object({
+  token: z.string(),
+  expiresAt: DateTime,
+  user: z.object({ username: z.string(), role: z.enum(['owner', 'reviewer']) }),
+});

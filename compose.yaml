@@ -128,6 +128,25 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
+  # The dashboard. No env_file: it receives only its own settings, never database or Redis
+  # secrets, and reaches data through the API on the compose network.
+  web:
+    profiles: [app]
+    image: localhost/affiliate-autopilot-web:${APP_VERSION:-latest}
+    build: { context: ., target: web }
+    container_name: affiliate-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WEB_API_URL: http://api:3000
+      WEB_SESSION_SECRET: ${WEB_SESSION_SECRET:?Set WEB_SESSION_SECRET in .env}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3001}:3001"
+    depends_on:
+      - api
+
 volumes:
   app_data:
   postgres_data:

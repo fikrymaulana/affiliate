@@ -39,7 +39,10 @@ Production loads configuration from the environment only; `.env` is read in deve
    APP_VERSION=$(git rev-parse --short HEAD) podman compose --profile app build
    APP_VERSION=$(git rev-parse --short HEAD) podman compose --profile app up -d
    ```
-4. Create API keys (each is shown once):
+4. Create the dashboard users (each prompts for a password, 12+ characters) and API keys (each is shown once):
+   ```sh
+   podman exec -it affiliate-api node apps/api/dist/cli/users.js create --username <you> --role owner
+   ```
    ```sh
    podman exec affiliate-api node apps/api/dist/cli/api-keys.js create --name owner --role owner
    podman exec affiliate-api node apps/api/dist/cli/api-keys.js create --name n8n --role automation
@@ -61,7 +64,11 @@ How the home server `kenia` (192.168.3.9, Ubuntu 24.04, Podman 4.9 with docker-c
 - **Boot:** `loginctl enable-linger` keeps user services running without a login. `podman-restart.service` only restarts `restart: always` containers, so `infra/systemd/affiliate-autopilot.service` runs `compose up` at boot instead. Its `SERVICES` line lists what it starts.
 - **Backups:** `infra/systemd/affiliate-autopilot-backup.{service,timer}` runs `pnpm backup --data-container affiliate-api` daily at 02:30 Asia/Jakarta, with `.env` injected through `EnvironmentFile`. The host's system Node is too old, so Node 24 lives in `~/.local/opt/node`, with pnpm installed under it.
 - **Units:** install them into `~/.config/systemd/user/`, then run `systemctl --user daemon-reload && systemctl --user enable --now affiliate-autopilot.service affiliate-autopilot-backup.timer`.
-- **Access:** Tailscale `serve` proxies HTTPS to `127.0.0.1:3000` (`TRUST_PROXY_HOPS=1`), and `PUBLIC_BASE_URL` is that HTTPS address. The n8n editor is reached through an SSH tunnel (`ssh -L 5678:127.0.0.1:5678 fikry@kenia.tailf651f.ts.net`, which works from any network on the tailnet).
+- **Access:** Tailscale `serve` terminates HTTPS on one address: `/` goes to the dashboard (`127.0.0.1:3001`) and `/v1` to the API (`127.0.0.1:3000/v1`), both with `TRUST_PROXY_HOPS=1`. `PUBLIC_BASE_URL` is that HTTPS address, so report links keep working.
+  ```sh
+  tailscale serve --bg --https=443 --set-path=/v1 http://127.0.0.1:3000/v1
+  tailscale serve --bg --https=443 --set-path=/ http://127.0.0.1:3001
+  ``` The n8n editor is reached through an SSH tunnel (`ssh -L 5678:127.0.0.1:5678 fikry@kenia.tailf651f.ts.net`, which works from any network on the tailnet).
 
 Upgrade on this host: `git push vps main`. Then, on the host: `git pull`, back up, build with the new tag, set `APP_VERSION` in `.env`, and run `systemctl --user restart affiliate-autopilot`.
 
@@ -87,7 +94,19 @@ Migrations are **forward-only**. Each file commits atomically with its ledger ro
 
 Daily, plus before every upgrade: `pnpm backup` (`docs/BACKUP-RESTORE.md`). Copy each backup directory off the host. Restore with `pnpm restore` into **new** databases, verify, then switch over. Repeat the restore drill every quarter, and after any change to the backup tooling.
 
+## Dashboard
+
+`apps/web` (container `affiliate-web`) is the day-to-day surface: product ranking and CSV import, script review, video preview, publications, exceptions, reports, campaigns and the emergency stop. It talks only to the API.
+
+- **Users:** `podman exec -it affiliate-api node apps/api/dist/cli/users.js create|set-password|disable|enable|list`. Roles are `owner` and `reviewer`; a reviewer approves scripts and handles exceptions but cannot import, change switches or record creator actions.
+- **Sessions:** 12 hours. Logging out, changing a password or disabling a user revokes the session in the API at once. Rotating `WEB_SESSION_SECRET` (then `podman compose --profile app up -d web`) logs everyone out.
+- **Locked out:** ten wrong passwords lock that username for 15 minutes. Wait, or reset the password with `set-password`.
+- **Configuration:** the container gets only `WEB_*`, `NODE_ENV`, `LOG_LEVEL` and `TRUST_PROXY_HOPS`; it never receives database or Redis secrets.
+
 ## Emergency stop
+
+The dashboard's **Emergency stop** button (owner only, on the overview) does the same as the call below.
+
 
 Pause everything at once. This is audited and takes effect for every job dequeued afterwards:
 ```sh

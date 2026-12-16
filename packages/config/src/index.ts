@@ -224,3 +224,6 @@ export function loadDotEnv(env: NodeJS.ProcessEnv = process.env): void {
   const file = join(root, '.env');
   if (existsSync(file)) process.loadEnvFile(file);
 }
+
+export { describeWebConfig, loadWebConfig } from './web.js';
+export type { WebConfig } from './web.js';

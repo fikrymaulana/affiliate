@@ -38,9 +38,10 @@ Scope: the API, worker, n8n, Postgres, Redis and their data, as deployed by `com
 | T10 | **Backup exposure or tampering** | AES-256-GCM per artifact with the key held off the host. Files are mode 0600 in a 0700 directory. Checksums are verified before restore. Restore never overwrites. | Anyone holding both the backup and the key has everything. Store them apart. |
 | T11 | **Compromise of n8n** | n8n holds only the `automation` key and the bot token. That key can't approve, publish or change switches. The editor binds to localhost. | It can start runs and send misleading Telegram messages. Treat an unexpected alert as a prompt to check the API, not as proof. |
 | T12 | **Provider data poisoning** (false prices or commission) | Evidence is recorded with its source and observation time. Scores show confidence and staleness. Commission is reported as estimated until statements settle. | The business still depends on provider honesty, as for any affiliate. |
+| T13 | **Dashboard session theft or forgery** | Passwords are scrypt hashes; wrong user, wrong password and disabled user get the same 401; 10 failures lock a username for 15 minutes on top of the per-IP limit. A login issues a 12-hour API session key that lives only inside an AES-256-GCM sealed, HttpOnly, `SameSite=Strict`, `Secure` cookie; the browser never sees an API key. Every form carries a per-session CSRF token and cross-site posts are refused (`Sec-Fetch-Site`). Logout, a password change and disabling a user revoke the key in the API, so a copied cookie stops working. Pages send a strict CSP (`script-src 'self'`, no inline script or style), `frame-ancestors 'none'` and `no-store`. Seller text is escaped by default (tagged templates) and only `http(s)` URLs become links. The dashboard container gets no database or Redis secrets. | A stolen unexpired cookie works until logout or expiry (12 h); rotate `WEB_SESSION_SECRET` to end every session at once. |
 
 ## Out of scope for now
 
-- Human login and SSO (Q2: API keys now).
+- SSO and two-factor login. Dashboard users have username and password only (T13).
 - Multi-tenant isolation (one owner).
 - Remote object storage. MinIO/S3 is deferred until a deployment target needs it: the data directory is a backed-up volume.

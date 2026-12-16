@@ -51,6 +51,7 @@ export interface ApiClientStore {
 interface ApiClientRow extends ApiClient {
   key_hash: string;
   last_used_at: Date | null;
+  expires_at: Date | null;
 }
 
 const LAST_USED_RESOLUTION_MS = 5 * 60_000;
@@ -66,12 +67,14 @@ export class PgApiClientStore implements ApiClientStore {
     const parsed = parseApiKey(key);
     if (!parsed) return null;
     const { rows } = await this.pool.query<ApiClientRow>(
-      `SELECT id, name, role, status, key_hash, last_used_at
+      `SELECT id, name, role, status, key_hash, last_used_at, expires_at
          FROM api_clients WHERE key_prefix = $1`,
       [parsed.prefix],
     );
     const row = rows[0];
     if (!row || row.status !== 'active' || !secretMatches(parsed.secret, row.key_hash)) return null;
+    // Dashboard session keys expire; other keys have no expiry.
+    if (row.expires_at && row.expires_at.getTime() <= Date.now()) return null;
     if (!row.last_used_at || Date.now() - row.last_used_at.getTime() > LAST_USED_RESOLUTION_MS) {
       await this.pool.query('UPDATE api_clients SET last_used_at = now() WHERE id = $1', [row.id]);
     }
@@ -97,12 +100,13 @@ export class PgApiClientStore implements ApiClientStore {
     return rowCount === 1;
   }
 
+  /** Long-lived keys only; dashboard sessions are listed per user (`pnpm users list`). */
   async list(): Promise<(ApiClient & { keyPrefix: string; lastUsedAt: Date | null })[]> {
     const { rows } = await this.pool.query<
       ApiClient & { keyPrefix: string; lastUsedAt: Date | null }
     >(
       `SELECT id, name, role, status, key_prefix AS "keyPrefix", last_used_at AS "lastUsedAt"
-         FROM api_clients ORDER BY name`,
+         FROM api_clients WHERE user_id IS NULL ORDER BY name`,
     );
     return rows;
   }
