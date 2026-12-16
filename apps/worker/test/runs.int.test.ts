@@ -14,7 +14,9 @@ import { createRedis, QUEUES } from '@autopilot/queue';
 import { createGuardedWorker } from '../src/guarded-worker.js';
 import { startOutboxRelay } from '../src/outbox-relay.js';
 import { createRunProcessor, type RunJobData } from '../src/runs/processor.js';
-import type { WorkflowDeps } from '../src/runs/workflows.js';
+import { tmpdir } from 'node:os';
+import { LocalFsBlobStore } from '@autopilot/storage';
+import type { RunDeps } from '../src/runs/registry.js';
 
 const logger = createLogger({ service: 'test', level: 'silent' });
 const t0 = new Date();
@@ -37,13 +39,15 @@ function registry(db: TestDatabase, faults?: FaultPlan): ProviderRegistry {
   };
 }
 
-function deps(db: TestDatabase, providers = registry(db)): WorkflowDeps {
+function deps(db: TestDatabase, providers = registry(db)): RunDeps {
   return {
     pool: db.pool,
     providers,
     logger,
     discoveryLimit: 100,
     breakers: new Map<string, CircuitBreaker>(),
+    blobs: new LocalFsBlobStore(tmpdir()),
+    media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
   };
 }
 

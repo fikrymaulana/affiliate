@@ -9,8 +9,6 @@ import { operations } from './spec.js';
 
 /** Spec operations whose behaviour belongs to a later phase, with the phase that adds them. */
 const DEFERRED: Record<string, string> = {
-  'POST /content/{contentId}/render': 'Phase 5 (rendering)',
-  'POST /content/{contentId}/compliance': 'Phase 5 (compliance engine)',
   'POST /publications/{publicationId}/execute': 'Phase 6 (publishing gate)',
   'POST /publications/{publicationId}/reconcile': 'Phase 6 (reconciliation)',
   'POST /publications/{publicationId}/creator-action': 'Phase 6 (draft workflow)',

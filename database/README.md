@@ -24,6 +24,7 @@ Never edit a migration that may already have been applied anywhere. Add a new on
 | `005_phase2_operations.sql` | Outbox retry/backoff columns, agent run job ID and creator, exception resolution note, pagination indexes, seed niche rationale |
 | `006_observation_dedupe.sql` | An identical product observation (product, time, source, evidence type) is recorded once |
 | `007_product_intelligence.sql` | Per-market freshness window, stored score inputs, run attempts, scoring model v1 parameters (docs/SCORING-V1.md) |
+| `008_compliance_policies.sql` | Compliance policies v1 per market (docs/COMPLIANCE-V1.md); `compliance_checks.policy_version` widened to TEXT |
 
 ## Invariants enforced by the schema (after 004)
 

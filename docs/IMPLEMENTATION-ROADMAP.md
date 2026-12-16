@@ -256,6 +256,42 @@ As specified, plus:
 - A pass/fail/review test exists for every rule above.
 - Every asset row has provenance and sha256.
 
+**Status (2026-12-16): done.**
+- [x] Content generation (`content-generation` workflow):
+  - facts come only from structured evidence (listed price; rating with review count), localized per market and linked to their observation
+  - seller descriptions are never used as claims
+  - generator, model and prompt version are recorded
+  - packages start as drafts for human approval
+  - any metered generation cost is recorded
+- [x] New `packages/media`:
+  - text cards rasterized with resvg (no FFmpeg text support needed: the local Homebrew FFmpeg has none, Alpine's does)
+  - FFmpeg concatenation into 1080×1920 H.264/AAC, bit-exact so the same inputs give the same file
+  - ffprobe validation of resolution, codec, pixel format, frame rate, audio and duration
+  - an "Ad"/"Iklan" disclosure badge on the first card
+- [x] `content-render`:
+  - approved content only; a pending video row is created first, so failures are recorded with FFmpeg's report
+  - synthetic voice-over only when a media provider offers it, recorded as an asset with provenance
+  - the AI-label assessment is derived from the media actually used
+  - then a compliance check against that exact video
+- [x] Compliance engine and policies v1 (`docs/COMPLIANCE-V1.md`, migration 008):
+  - claims, first-person, disclosure (US researched; ID unresearched → review), overlay, products, media, language and claim evidence
+  - a missing policy is a review
+  - checks record the policy versions applied and the video SHA-256
+  - content becomes `ready` only on a pass that includes its video
+  - non-pass results raise owner exceptions
+  - the check reads every storyboard scene, so it covers exactly what is rendered
+- [x] `content-production` (WF-03 per campaign) drafts for selected products and renders only approved packages.
+- [x] `POST /content/{id}/render` (refused unless approved) and `POST /content/{id}/compliance`. OpenAPI **1.3.0** adds workflow names.
+- [x] Worker image adds Alpine `ffmpeg` and `font-noto` (OFL). Verified in containers: generate → approve → render → compliance pass → `ready`, rendered with Noto Sans.
+- [x] 320 unit and 147 integration tests pass. These include:
+  - a pass, fail or review case for every rule
+  - byte-identical re-renders
+  - a US package passing and an ID package held for review
+  - an injected health claim failing
+  - a missing FFmpeg recorded on the video
+- **Deferred (I-6): MinIO/S3 object storage moves to Phase 8 (deployment).** The `BlobStore` interface is in place and nothing needs remote storage before then. The local store needs a mounted volume in containers.
+- Fixed along the way: `compliance_checks.policy_version` was VARCHAR(40), too short for the applied policy list (migration 008 widens it).
+
 ### Phase 6: Publishing & analytics (`claude-code/06`)
 - Publication state machine (D-6), including `awaiting_creator_action` and `reconciling`.
 - **A single gate function**, `canExecute(publication)`. It returns `allow` only if all of these hold:

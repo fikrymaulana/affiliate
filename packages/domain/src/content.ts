@@ -402,9 +402,16 @@ export async function getContent(db: Queryable, id: string): Promise<ContentPack
   return toContent(await getContentRow(db, id));
 }
 
+export interface GenerationMeta {
+  generationProvider: string;
+  modelVersion: string;
+  promptVersion: string;
+}
+
 export async function createContent(
   ctx: DomainContext,
   input: ContentInput,
+  meta?: GenerationMeta,
 ): Promise<ContentPackage> {
   return withTransaction(ctx.pool, async (tx) => {
     const market = await findMarket(tx, input.market);
@@ -423,8 +430,8 @@ export async function createContent(
       `INSERT INTO content_ideas
          (product_id, campaign_id, affiliate_link_id, market_id, angle, language, hook, opening_visual, script,
           target_duration_seconds, storyboard, voiceover_text, on_screen_text, caption, hashtags, cta,
-          disclosure_text, claim_evidence, ai_disclosure)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+          disclosure_text, claim_evidence, ai_disclosure, generation_provider, model_version, prompt_version)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
        RETURNING id`,
       [
         input.productId,
@@ -446,6 +453,9 @@ export async function createContent(
         input.disclosureText ?? null,
         JSON.stringify(input.claimEvidence ?? []),
         input.aiDisclosure ?? {},
+        meta?.generationProvider ?? null,
+        meta?.modelVersion ?? null,
+        meta?.promptVersion ?? null,
       ],
     );
     const id = (rows[0] as { id: string }).id;

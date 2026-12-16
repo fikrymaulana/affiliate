@@ -40,4 +40,8 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
 CMD ["node", "apps/api/dist/server.js"]
 
 FROM runtime AS worker
+# Rendering needs FFmpeg (H.264/AAC) and a font for the text cards; Noto Sans is OFL-licensed.
+USER root
+RUN apk add --no-cache ffmpeg font-noto
+USER node
 CMD ["node", "apps/worker/dist/main.js"]

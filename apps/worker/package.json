@@ -18,6 +18,7 @@
     "@autopilot/domain": "workspace:*",
     "@autopilot/providers": "workspace:*",
     "@autopilot/storage": "workspace:*",
-    "@autopilot/contracts": "workspace:*"
+    "@autopilot/contracts": "workspace:*",
+    "@autopilot/media": "workspace:*"
   }
 }

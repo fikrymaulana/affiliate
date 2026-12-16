@@ -149,6 +149,28 @@ export function contentRoutes({ route, pool }: RouteKit): void {
   });
 
   route({
+    method: 'POST',
+    url: '/content/:contentId/render',
+    roles: ['owner', 'reviewer', 'automation'],
+    params: idParam('contentId'),
+    response: JobAccepted,
+    status: 202,
+    handler: ({ domain: ctx, params }) => domain.requestContentRender(ctx, params.contentId),
+  });
+
+  route({
+    method: 'POST',
+    url: '/content/:contentId/compliance',
+    roles: ['owner', 'reviewer', 'automation'],
+    params: idParam('contentId'),
+    body: z.object({ videoId: z.uuid().optional() }),
+    response: JobAccepted,
+    status: 202,
+    handler: ({ domain: ctx, params, body }) =>
+      domain.requestComplianceCheck(ctx, params.contentId, body.videoId),
+  });
+
+  route({
     method: 'GET',
     url: '/content/:contentId/compliance',
     roles: READ_ALL,

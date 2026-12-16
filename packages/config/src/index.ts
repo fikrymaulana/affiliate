@@ -24,6 +24,10 @@ const EnvSchema = z.object({
   PUBLISH_MODE: z.enum(['disabled', 'draft', 'direct']).default('disabled'),
   /** Products fetched per pull provider per discovery run. */
   DISCOVERY_MAX_PRODUCTS: z.coerce.number().int().min(1).max(1000).default(100),
+  FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
+  FFPROBE_PATH: z.string().min(1).default('ffprobe'),
+  /** Comma-separated font files for rendered cards; default: installed system fonts. */
+  RENDER_FONT_FILES: z.string().min(1).optional(),
   /** Local evidence and secret storage. Defaults to <repo>/.data. */
   DATA_DIR: z.string().min(1).optional(),
   /** Mock providers; default on outside production. Refused in production. */
@@ -57,6 +61,7 @@ export interface AppConfig {
   publishMode: PublishMode;
   dataDir: string;
   discoveryMaxProducts: number;
+  media: { ffmpegPath: string; ffprobePath: string; fontFiles: string[] | undefined };
   mockProviders: boolean;
   secretsEncryptionKey: string | undefined;
 }
@@ -104,6 +109,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dataDir: e.DATA_DIR ?? join(findRepoRoot(), '.data'),
     mockProviders,
     discoveryMaxProducts: e.DISCOVERY_MAX_PRODUCTS,
+    media: {
+      ffmpegPath: e.FFMPEG_PATH,
+      ffprobePath: e.FFPROBE_PATH,
+      fontFiles: e.RENDER_FONT_FILES?.split(',')
+        .map((f) => f.trim())
+        .filter(Boolean),
+    },
     secretsEncryptionKey: e.SECRETS_ENCRYPTION_KEY,
   };
 }

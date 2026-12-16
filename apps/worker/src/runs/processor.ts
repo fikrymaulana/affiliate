@@ -3,7 +3,7 @@ import type { ErrorBody, MarketCode } from '@autopilot/contracts';
 import { claimRun, completeRun, failRun, raiseException } from '@autopilot/domain';
 import { isAppError } from '@autopilot/observability';
 import { isProviderError } from '@autopilot/providers';
-import { WORKFLOWS, type WorkflowDeps } from './workflows.js';
+import { ALL_WORKFLOWS, type RunDeps } from './registry.js';
 
 export interface RunJobData {
   runId: string;
@@ -58,7 +58,7 @@ export function toErrorBody(error: unknown, correlationId: string): ErrorBody {
  * returns the run to `queued` while BullMQ attempts remain; anything else (or the last attempt)
  * fails the run and raises an exception for the owner.
  */
-export function createRunProcessor(deps: WorkflowDeps) {
+export function createRunProcessor(deps: RunDeps) {
   return async (job: Job<RunJobData>): Promise<Record<string, unknown> | null> => {
     const run = await claimRun(deps.pool, job.data.runId);
     if (!run) {
@@ -72,7 +72,7 @@ export function createRunProcessor(deps: WorkflowDeps) {
       attempt: run.attempts,
     });
     try {
-      const workflow = WORKFLOWS[run.workflow];
+      const workflow = ALL_WORKFLOWS[run.workflow];
       if (!workflow) throw new UnrecoverableError(`workflow ${run.workflow} is not implemented`);
       const { rows } = await deps.pool.query<{ code: MarketCode }>(
         'SELECT code FROM markets WHERE id = $1',

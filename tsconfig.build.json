@@ -23,6 +23,9 @@
       "path": "packages/providers/tsconfig.build.json"
     },
     {
+      "path": "packages/media/tsconfig.build.json"
+    },
+    {
       "path": "packages/queue/tsconfig.build.json"
     },
     {

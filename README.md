@@ -70,6 +70,8 @@ curl -H "Authorization: Bearer $OWNER_KEY" -H 'Idempotency-Key: import-2026-12-1
 
 Background work (discovery, scoring, planning) runs as agent runs. `POST /v1/agent/runs`, `POST /v1/products/{id}/score` and `POST /v1/campaigns/{id}/plan` return a `jobId`; poll `GET /v1/jobs/{jobId}`. Scoring is described in `docs/SCORING-V1.md`.
 
+Content: `content-generation` runs create draft packages from evidence. A person approves them (`PATCH /v1/content/{id}`), then `POST /v1/content/{id}/render` renders a 1080×1920 video and checks it against the policies in `docs/COMPLIANCE-V1.md`. The worker needs `ffmpeg`/`ffprobe` on PATH (the worker image includes them).
+
 Each row is validated against the market; rejected rows are listed in the response with the reason. Product, analytics, order and statement rows need an `observedAt` timestamp. Accepted columns: `IMPORT_COLUMNS` in `packages/domain/src/imports.ts`.
 
 Container images: see the header of `Dockerfile` (`podman build --format docker --target api|worker`).

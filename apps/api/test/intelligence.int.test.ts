@@ -140,12 +140,12 @@ describe('product intelligence API (PostgreSQL)', () => {
 
   it('refuses workflows that have not shipped yet', async () => {
     const res = await h.call('automation', 'POST', '/v1/agent/runs', {
-      body: { workflow: 'content-production', market: 'ID' },
+      body: { workflow: 'analytics-ingestion', market: 'ID' },
     });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({
       code: 'WORKFLOW_NOT_AVAILABLE',
-      message: expect.stringContaining('Phase 5') as unknown,
+      message: expect.stringContaining('Phase 6') as unknown,
     });
   });
 

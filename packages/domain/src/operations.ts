@@ -74,7 +74,10 @@ export const WORKFLOW_AVAILABILITY: Record<AgentRun['workflow'], true | string> 
   'product-discovery': true,
   'product-scoring': true,
   'campaign-planning': true,
-  'content-production': 'Phase 5',
+  'content-generation': true,
+  'content-render': true,
+  'compliance-check': true,
+  'content-production': true,
   'publication-monitor': 'Phase 7',
   'analytics-ingestion': 'Phase 6',
   'optimization-report': 'Phase 7',
@@ -465,6 +468,47 @@ export async function requestCampaignPlan(
     workflow: 'campaign-planning',
     market: rows[0].market,
     input: { campaignId, options },
+  });
+  return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
+}
+
+async function contentForRun(ctx: DomainContext, contentId: string) {
+  const { rows } = await (ctx.pool as Queryable).query<{ market: MarketCode; status: string }>(
+    'SELECT m.code AS market, ci.status FROM content_ideas ci JOIN markets m ON m.id = ci.market_id WHERE ci.id = $1',
+    [contentId],
+  );
+  if (!rows[0]) throw notFound('Content');
+  return rows[0];
+}
+
+/** Queues rendering (then a compliance check) of approved content. */
+export async function requestContentRender(ctx: DomainContext, contentId: string) {
+  const content = await contentForRun(ctx, contentId);
+  if (content.status !== 'approved' && content.status !== 'in_production') {
+    throw conflict(
+      'CONTENT_NOT_APPROVED',
+      `Only approved content is rendered; this package is ${content.status}.`,
+    );
+  }
+  const run = await startRun(ctx, {
+    workflow: 'content-render',
+    market: content.market,
+    input: { contentId },
+  });
+  return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
+}
+
+/** Queues a compliance check of a package, optionally including one of its rendered videos. */
+export async function requestComplianceCheck(
+  ctx: DomainContext,
+  contentId: string,
+  videoId?: string,
+) {
+  const content = await contentForRun(ctx, contentId);
+  const run = await startRun(ctx, {
+    workflow: 'compliance-check',
+    market: content.market,
+    input: { contentId, ...(videoId ? { videoId } : {}) },
   });
   return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
 }

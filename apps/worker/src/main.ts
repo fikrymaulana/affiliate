@@ -8,6 +8,8 @@ import {
   type CircuitBreaker,
 } from '@autopilot/providers';
 import { createRedis, QUEUES } from '@autopilot/queue';
+import { LocalFsBlobStore } from '@autopilot/storage';
+import { join } from 'node:path';
 import { createGuardedWorker } from './guarded-worker.js';
 import { createRunProcessor } from './runs/processor.js';
 import { startOutboxRelay } from './outbox-relay.js';
@@ -34,6 +36,12 @@ const workers: Worker[] = [
       logger,
       discoveryLimit: config.discoveryMaxProducts,
       breakers: new Map<string, CircuitBreaker>(),
+      blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
+      media: {
+        ffmpegPath: config.media.ffmpegPath,
+        ffprobePath: config.media.ffprobePath,
+        ...(config.media.fontFiles ? { fontFiles: config.media.fontFiles } : {}),
+      },
     }),
     { pool, connection, logger },
   ),
