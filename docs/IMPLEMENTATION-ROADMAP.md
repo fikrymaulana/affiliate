@@ -466,7 +466,7 @@ As specified. Additionally:
 
 ### Phase 9: Dashboard (`apps/web`)
 
-**Status (2026-12-17): built and tested; deployment to `kenia` follows the owner's go-ahead.**
+**Status (2026-12-17): deployed on `kenia` as `ced6589`; the owner's user is still to be created.**
 
 Architecture change, approved by the owner before building:
 - `apps/web` is a server-rendered client of the API. It has no database access; every action goes through the same endpoints, roles, idempotency keys and audit log as n8n, so the publishing gate applies unchanged.
@@ -478,7 +478,8 @@ Exit criteria:
 - [x] Login, logout, expiry, lockout (10 failures per username per 15 minutes, plus the per-IP limit), password change and disable end sessions (`apps/api/test/sessions.int.test.ts`).
 - [x] Every page and action against the real API (`apps/web/test/web.int.test.ts`): redirect guard, CSRF and cross-site refusal, role limits, CSV import with hostile text, approval, video relay with ranges, emergency stop and resume, exceptions, campaigns, logout revocation.
 - [x] Headless Chrome click-through at desktop and phone width in both themes: no console errors, no horizontal overflow, tap targets at least 44px, keyboard skip link and phone menu with Escape, video playback (1080×1920, 20 s).
-- [ ] Deployed on `kenia` behind Tailscale (`/` dashboard, `/v1` API) and the owner's user created.
+- [x] Deployed on `kenia` as `ced6589` behind Tailscale (`/` dashboard, `/v1` API): migration 011 applied, `/v1/health` ok, login page served with its CSP, client IP reaches the API through the proxy.
+- [ ] The owner's user created (`users create`, interactive password prompt).
 
 ## 3. Parallel track R: real integrations (owner-driven, optional)
 
