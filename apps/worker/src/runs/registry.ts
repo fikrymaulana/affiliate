@@ -11,6 +11,7 @@ import {
   publicationReconcile,
   type PublishingDeps,
 } from './publishing-workflows.js';
+import { publicationMonitor, reportGeneration } from './operator-workflows.js';
 import { WORKFLOWS, type WorkflowContext } from './workflows.js';
 
 /** Everything a run may need: database, providers, storage, media tools and publishing settings. */
@@ -28,4 +29,7 @@ export const ALL_WORKFLOWS: Record<string, Workflow> = {
   'publication-execute': publicationExecute,
   'publication-reconcile': publicationReconcile,
   'analytics-ingestion': analyticsIngestion,
+  'publication-monitor': publicationMonitor,
+  'report-generation': reportGeneration,
+  'optimization-report': reportGeneration,
 };

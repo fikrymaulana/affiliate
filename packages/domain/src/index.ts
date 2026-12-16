@@ -17,3 +17,4 @@ export * from './videos.js';
 export * from './gate.js';
 export * from './execution.js';
 export * from './analytics.js';
+export * from './reports.js';

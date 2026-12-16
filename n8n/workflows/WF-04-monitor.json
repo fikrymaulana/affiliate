@@ -1,0 +1,321 @@
+{
+  "id": "aapwf04000000000",
+  "name": "WF-04 Publication and exception monitor",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Every 15 minutes. Asks the backend to check for overdue, stuck or long-waiting publications in each market, then relays every new open exception (including failed runs and blocked publications) to Telegram. Publication timing and execution belong to the backend scheduler: this workflow never executes or retries a publication. Business logic lives in the API and workers. This workflow only triggers runs, reads results and notifies. It never calls TikTok, never executes publications, and every write carries an Idempotency-Key derived from workflow + market + slot, so re-running a slot is a no-op.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "66e93b38-71f0-4593-89a3-8fe353d11c28",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "a86891cb-9463-45bd-8de5-4289447ae050",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const market = null;\nconst now = DateTime.now().setZone(\"UTC\");\nconst date = now.toISODate();\nconst slot = now.startOf('minute').set({ minute: Math.floor(now.minute / 15) * 15 }).toFormat(\"yyyy-LL-dd'T'HH:mm\");\nreturn [{ json: { market, date, slot, workflow: $workflow.name } }];"
+      },
+      "id": "56373bc0-6a54-479c-8419-7bbba9c89e7f",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "Check ID publications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/agent/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf04\", $('Slot').first().json.market, $('Slot').first().json.slot, 'monitor-ID'].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'publication-monitor', market: 'ID' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "2fa4bc32-a77e-4d72-89f4-2e5fdf3ab8c2",
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "name": "Check US publications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/agent/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf04\", $('Slot').first().json.market, $('Slot').first().json.slot, 'monitor-US'].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'publication-monitor', market: 'US' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "c9502e73-d15b-4129-879a-dc913bbdd68f",
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Let the checks run",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "8d70a304-cd23-49ad-82b3-f28714fb0997",
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "name": "Since",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// The watermark is the newest createdAt seen (the database's clock, never n8n's). Each window\n// overlaps the last by 5 minutes; ids already sent are skipped. Static data persists only for\n// active (scheduled) executions, so a manual run looks back 15 minutes.\nconst data = $getWorkflowStaticData('global');\nconst base = data.watermark ? DateTime.fromISO(data.watermark) : DateTime.utc().minus({ minutes: 15 });\nreturn [{ json: { since: base.minus({ minutes: 5 }).toUTC().toISO() } }];"
+      },
+      "id": "0d0945c4-10d0-4124-84d8-b15c4abd4005",
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "name": "List new exceptions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/exceptions?status=open&limit=100&createdAfter={{ encodeURIComponent($json.since) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "727f5f56-ad09-4435-8ad4-d9ac6f15a11c",
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "name": "New alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const data = $getWorkflowStaticData('global');\nconst sent = new Set(data.sent ?? []);\nconst page = $input.first().json;\nconst fresh = page.items.filter((e) => !sent.has(e.id));\nfor (const e of page.items) {\n  sent.add(e.id);\n  if (!data.watermark || e.createdAt > data.watermark) data.watermark = e.createdAt;\n}\ndata.sent = [...sent].slice(-500);\nif (!fresh.length) return [];\nconst icon = { critical: '🛑', warning: '⚠️', info: 'ℹ️' };\nconst lines = fresh\n  .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'critical' ? -1 : 1))\n  .slice(0, 15)\n  .map((e) => `${icon[e.severity] ?? '•'} [${e.market ?? 'ALL'}] ${e.title}`);\nif (fresh.length > 15) lines.push(`…and ${fresh.length - 15} more.`);\nif (page.nextCursor) lines.push('More than 100 new exceptions: open the daily operations report.');\nreturn [{ json: { text: [`${fresh.length} new exception(s)`, ...lines].join('\\n').slice(0, 4000) } }];"
+      },
+      "id": "49c7b90e-58b0-4d05-8b2e-589e10c7674c",
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "name": "Notify owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "={{ $env.AUTOPILOT_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "autopilot-telegram",
+          "name": "Autopilot Telegram bot"
+        }
+      },
+      "id": "289f401e-59d6-48de-88a2-81d37e434cad",
+      "position": [
+        2400,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot": {
+      "main": [
+        [
+          {
+            "node": "Check ID publications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check ID publications": {
+      "main": [
+        [
+          {
+            "node": "Check US publications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check US publications": {
+      "main": [
+        [
+          {
+            "node": "Let the checks run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Let the checks run": {
+      "main": [
+        [
+          {
+            "node": "Since",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Since": {
+      "main": [
+        [
+          {
+            "node": "List new exceptions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List new exceptions": {
+      "main": [
+        [
+          {
+            "node": "New alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New alerts": {
+      "main": [
+        [
+          {
+            "node": "Notify owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "errorWorkflow": "aapwf00000000000",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "monitor"
+    }
+  ]
+}

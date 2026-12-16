@@ -8,9 +8,7 @@ import { captureLogger, fakeStore } from './helpers.js';
 import { operations } from './spec.js';
 
 /** Spec operations whose behaviour belongs to a later phase, with the phase that adds them. */
-const DEFERRED: Record<string, string> = {
-  'POST /reports': 'Phase 7 (report generation)',
-};
+const DEFERRED: Record<string, string> = {};
 
 const toSpecPath = (url: string) => url.replace(/:([A-Za-z]+)/g, '{$1}');
 
@@ -28,6 +26,10 @@ describe('registered routes match openapi.yaml', () => {
         pool,
         settings: {
           blobs: new LocalFsBlobStore(tmpdir()),
+          reportLinks: {
+            secret: 'test-report-link-secret-0123456789abcdef',
+            baseUrl: 'http://localhost:3000',
+          },
           publishing: {
             production: false,
             environmentMode: 'disabled' as const,
@@ -63,6 +65,7 @@ describe('registered routes match openapi.yaml', () => {
       app.registeredRoutes.map((r) => `${r.method} ${toSpecPath(r.url)}`),
     );
     implemented.add('GET /health');
+    implemented.add('GET /report-views/{reportId}');
     const missing = operations
       .map((op) => `${op.method} ${op.path}`)
       .filter((key) => !implemented.has(key) && !(key in DEFERRED));

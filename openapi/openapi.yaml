@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.4.0
+  version: 1.5.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -1362,7 +1362,11 @@ paths:
       operationId: startAgentRun
       x-roles: [owner, automation]
       summary: Start an internal workflow run for one market
-      description: Rejected with `403` when the global or market jobs switch is off.
+      description: |
+        Rejected with `403` when the global or market jobs switch is off. Workflows that act on one
+        resource are started only through their endpoint (409 `WORKFLOW_HAS_ENDPOINT` names it):
+        product-scoring, campaign-planning, content-render, compliance-check, publication-execute,
+        publication-reconcile, report-generation and optimization-report.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1456,7 +1460,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/ReportInput" }
       responses:
-        "202": { $ref: "#/components/responses/JobAccepted" }
+        "202":
+          description: Report queued; a worker run generates it. `custom` reports are not generated (400).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1481,6 +1489,72 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /reports/{reportId}/links:
+    post:
+      tags: [Reports]
+      operationId: createReportLink
+      x-roles: [owner, automation]
+      summary: Mint a signed, expiring read-only link to a report page
+      description: |
+        The link opens `GET /report-views/{reportId}` in any browser (the owner's, or an operator
+        agent's such as Muse) without an API key. It carries only the report id, an expiry and an
+        HMAC signature. Rotating REPORT_LINK_SECRET revokes every link. Minting is audited.
+      parameters:
+        - in: path
+          name: reportId
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportLinkInput" }
+      responses:
+        "201":
+          description: Signed link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportLink" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /report-views/{reportId}:
+    get:
+      tags: [Reports]
+      operationId: viewReport
+      security: []
+      summary: Read-only HTML page for one report, opened from a signed link
+      description: |
+        Authorized by the link signature, not an API key. Script-free HTML with a strict CSP and
+        `Cache-Control: no-store`. Seller-supplied text is quoted and marked as data. An invalid,
+        expired or unknown link always gets the same 404.
+      parameters:
+        - in: path
+          name: reportId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: exp
+          required: true
+          schema: { type: string, pattern: "^[0-9]{1,12}$" }
+          description: Expiry, unix seconds.
+        - in: query
+          name: sig
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Report page
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: Link not valid or expired
+          content:
+            text/html:
+              schema: { type: string }
 
   # ------------------------------------------------------------------ Exceptions
   /exceptions:
@@ -1497,6 +1571,10 @@ paths:
         - in: query
           name: severity
           schema: { $ref: "#/components/schemas/Severity" }
+        - in: query
+          name: createdAfter
+          description: Only exceptions raised after this instant (used by the n8n monitor to notify once).
+          schema: { type: string, format: date-time }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -1507,6 +1585,28 @@ paths:
               schema: { $ref: "#/components/schemas/ExceptionPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Exceptions]
+      operationId: recordAutomationFailure
+      x-roles: [owner, automation]
+      summary: Record an automation (n8n) failure as an exception
+      description: Category is always `automation_failure`; the n8n execution id and URL are kept for correlation. Audited.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutomationFailureInput" }
+      responses:
+        "201":
+          description: Recorded exception
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationalException" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /exceptions/{exceptionId}:
     patch:
       tags: [Exceptions]
@@ -1710,7 +1810,7 @@ components:
     CostCategory: { type: string, enum: [content_generation, media_generation, rendering, storage, samples, software, other] }
     WorkflowName:
       type: string
-      enum: [product-discovery, product-scoring, campaign-planning, content-generation, content-render, compliance-check, content-production, publication-execute, publication-reconcile, publication-monitor, analytics-ingestion, optimization-report]
+      enum: [product-discovery, product-scoring, campaign-planning, content-generation, content-render, compliance-check, content-production, publication-execute, publication-reconcile, publication-monitor, analytics-ingestion, optimization-report, report-generation]
     RunStatus: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
     ReportType: { type: string, enum: [daily_discovery, daily_operations, weekly_campaign, weekly_optimization, custom] }
     Severity: { type: string, enum: [info, warning, critical] }
@@ -2650,12 +2750,47 @@ components:
         market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
         periodStart: { type: [string, "null"], format: date }
         periodEnd: { type: [string, "null"], format: date }
+        windowStart:
+          type: [string, "null"]
+          format: date-time
+          description: Start of what the report counts. A daily report requested without dates covers the 24 hours before the request; otherwise whole market-local days.
+        windowEnd: { type: [string, "null"], format: date-time }
         status: { type: string, enum: [queued, generating, ready, failed] }
         summary: { type: [string, "null"] }
         content: { type: object, description: "Sections separate verified facts, estimates, assumptions and recommendations." }
         runId: { type: [string, "null"], format: uuid }
         createdAt: { type: string, format: date-time }
         completedAt: { type: [string, "null"], format: date-time }
+    ReportAccepted:
+      type: object
+      required: [jobId, status, runId, reportId]
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+        runId: { type: string, format: uuid }
+        reportId: { type: string, format: uuid }
+    ReportLinkInput:
+      type: object
+      properties:
+        expiresInHours: { type: integer, minimum: 1, maximum: 720, default: 168 }
+    ReportLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+    AutomationFailureInput:
+      type: object
+      required: [workflow, title]
+      properties:
+        workflow: { type: string, minLength: 1, maxLength: 120 }
+        title: { type: string, minLength: 3, maxLength: 300 }
+        severity: { allOf: [{ $ref: "#/components/schemas/Severity" }], default: warning }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        executionId: { type: string, maxLength: 120 }
+        executionUrl: { type: string, format: uri, maxLength: 2048 }
+        runId: { type: string, format: uuid }
+        details: { type: object }
     ReportPage:
       type: object
       required: [items, nextCursor]

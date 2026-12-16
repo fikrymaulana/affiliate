@@ -6,12 +6,17 @@ import {
   AgentRunInput,
   AgentRunPage,
   AuditLogPage,
+  AutomationFailureInput,
   ExceptionPage,
   ExceptionStatus,
   ExceptionUpdate,
   MarketCode,
   OperationalException,
   Report,
+  ReportAccepted,
+  ReportInput,
+  ReportLink,
+  ReportLinkInput,
   ReportPage,
   ReportType,
   RunStatus,
@@ -20,9 +25,10 @@ import {
 } from '@autopilot/contracts';
 import * as domain from '@autopilot/domain';
 import { idParam, pageQuery } from '../route.js';
+import { createReportLink } from '../report-links.js';
 import { READ_ALL, type RouteKit } from './kit.js';
 
-export function operationsRoutes({ route, pool }: RouteKit): void {
+export function operationsRoutes({ route, pool, settings }: RouteKit): void {
   route({
     method: 'GET',
     url: '/agent/runs',
@@ -44,7 +50,7 @@ export function operationsRoutes({ route, pool }: RouteKit): void {
     body: AgentRunInput,
     response: AgentRun,
     status: 202,
-    handler: ({ domain: ctx, body }) => domain.startRun(ctx, body),
+    handler: ({ domain: ctx, body }) => domain.requestRun(ctx, body),
   });
 
   route({
@@ -75,6 +81,37 @@ export function operationsRoutes({ route, pool }: RouteKit): void {
   });
 
   route({
+    method: 'POST',
+    url: '/reports',
+    roles: ['owner', 'automation'],
+    body: ReportInput,
+    response: ReportAccepted,
+    status: 202,
+    handler: ({ domain: ctx, body }) => domain.requestReport(ctx, body),
+  });
+
+  route({
+    method: 'POST',
+    url: '/reports/:reportId/links',
+    roles: ['owner', 'automation'],
+    params: idParam('reportId'),
+    body: ReportLinkInput,
+    response: ReportLink,
+    status: 201,
+    handler: async ({ domain: ctx, params, body }) => {
+      const report = await domain.getReport(pool, params.reportId);
+      const link = createReportLink(settings.reportLinks, report.id, body.expiresInHours);
+      await domain.recordAudit(pool, ctx, {
+        action: 'report.link_created',
+        resourceType: 'report',
+        resourceId: report.id,
+        details: { expiresAt: link.expiresAt },
+      });
+      return link;
+    },
+  });
+
+  route({
     method: 'GET',
     url: '/reports/:reportId',
     roles: READ_ALL,
@@ -91,10 +128,21 @@ export function operationsRoutes({ route, pool }: RouteKit): void {
       market: MarketCode.optional(),
       status: ExceptionStatus.optional(),
       severity: Severity.optional(),
+      createdAfter: z.iso.datetime({ offset: true }).optional(),
       ...pageQuery,
     }),
     response: ExceptionPage,
     handler: ({ query }) => domain.listExceptions(pool, query, query),
+  });
+
+  route({
+    method: 'POST',
+    url: '/exceptions',
+    roles: ['owner', 'automation'],
+    body: AutomationFailureInput,
+    response: OperationalException,
+    status: 201,
+    handler: ({ domain: ctx, body }) => domain.recordAutomationFailure(ctx, body),
   });
 
   route({

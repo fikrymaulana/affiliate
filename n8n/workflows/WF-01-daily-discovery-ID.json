@@ -1,0 +1,786 @@
+{
+  "id": "aapwf01ID0000000",
+  "name": "WF-01 Daily discovery (ID)",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Daily 06:00 Asia/Jakarta. Runs product discovery for ID, waits for it, then sends the discovery and operations reports. Business logic lives in the API and workers. This workflow only triggers runs, reads results and notifies. It never calls TikTok, never executes publications, and every write carries an Idempotency-Key derived from workflow + market + slot, so re-running a slot is a no-op.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "40c487e7-e2fb-4d11-8be5-a6d78dc20bc5",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "Daily 06:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "4882beff-489a-4443-817e-b93a4f413425",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const market = \"ID\";\nconst now = DateTime.now().setZone(\"Asia/Jakarta\");\nconst date = now.toISODate();\nconst slot = date;\nreturn [{ json: { market, date, slot, workflow: $workflow.name } }];"
+      },
+      "id": "6cec04f0-0e72-412e-8db0-f51776588e90",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "Start discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/agent/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf01\", $('Slot').first().json.market, $('Slot').first().json.slot, 'discovery'].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'product-discovery', market: $('Slot').first().json.market }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "6aa6cf8c-0c09-4849-8d84-95353cb1fd54",
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "name": "Wait for discovery",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "d3dd3511-13e9-42e5-8c2e-14c2774d9dbb",
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Get discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/agent/runs/{{ $('Start discovery').first().json.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "474e0468-deba-4c93-8445-a25208bce673",
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "name": "Is discovery done?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const run = $input.first().json;\nif (run.status === 'succeeded') return [{ json: { ...run, done: true } }];\nif (['failed', 'dead_lettered', 'cancelled'].includes(run.status)) {\n  throw new Error(`Run ${run.id} (${run.workflow}) ${run.status}: ${run.error?.message ?? 'no error recorded'} [trace ${run.traceId}]`);\n}\nif ($runIndex >= 60) throw new Error(`Run ${run.id} still ${run.status} after 60 checks`);\nreturn [{ json: { ...run, done: false } }];"
+      },
+      "id": "caa9d9ab-9b77-48b7-8155-4162fc549b5d",
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "name": "discovery done",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2e600036-cf18-4799-83a4-3ed0fd996fb9",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00d4cce7-a517-44d3-8a49-feb1f8858f2b",
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "name": "Request discovery report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf01\", $('Slot').first().json.market, $('Slot').first().json.slot, \"report-daily_discovery\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: \"daily_discovery\", market: $('Slot').first().json.market }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "b4e295f1-832f-4a26-8246-29e644d3ac76",
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "name": "Wait for discovery report",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "fd31f488-f8f9-430c-8e37-448bb0977993",
+      "position": [
+        2400,
+        300
+      ]
+    },
+    {
+      "name": "Get discovery report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request discovery report').first().json.reportId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "0ab6eb1e-8570-4b48-8167-63912ccff285",
+      "position": [
+        2640,
+        300
+      ]
+    },
+    {
+      "name": "Is discovery report done?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const report = $input.first().json;\nif (report.status === 'ready') return [{ json: { ...report, done: true } }];\nif (report.status === 'failed') throw new Error(`Report ${report.id} failed: ${report.summary ?? 'no reason recorded'}`);\nif ($runIndex >= 40) throw new Error(`Report ${report.id} still ${report.status} after 40 checks`);\nreturn [{ json: { ...report, done: false } }];"
+      },
+      "id": "85187dc3-d19c-4aa1-8dc2-8bd0ff670e2e",
+      "position": [
+        2880,
+        300
+      ]
+    },
+    {
+      "name": "discovery report done",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "aa512b79-e805-4f60-8ea8-51a85594716d",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fd4b3e6e-bedf-4fc4-89d6-d343379848ca",
+      "position": [
+        3120,
+        300
+      ]
+    },
+    {
+      "name": "Link discovery report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request discovery report').first().json.reportId }}/links",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf01\", $('Slot').first().json.market, $('Slot').first().json.slot, \"link-daily_discovery\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ expiresInHours: 168 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "8b196b8f-1991-45f8-8d2d-6874f1cbed34",
+      "position": [
+        3360,
+        300
+      ]
+    },
+    {
+      "name": "Request operations report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf01\", $('Slot').first().json.market, $('Slot').first().json.slot, \"report-daily_operations\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: \"daily_operations\", market: $('Slot').first().json.market }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "e96fd93c-d5c1-4d91-8111-e94fcaa4c7c5",
+      "position": [
+        3600,
+        300
+      ]
+    },
+    {
+      "name": "Wait for operations report",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "c7ffd9e9-c60b-4116-8def-929d510d15f1",
+      "position": [
+        3840,
+        300
+      ]
+    },
+    {
+      "name": "Get operations report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request operations report').first().json.reportId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "a34085df-206a-422c-867e-fe853ad87e27",
+      "position": [
+        4080,
+        300
+      ]
+    },
+    {
+      "name": "Is operations report done?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const report = $input.first().json;\nif (report.status === 'ready') return [{ json: { ...report, done: true } }];\nif (report.status === 'failed') throw new Error(`Report ${report.id} failed: ${report.summary ?? 'no reason recorded'}`);\nif ($runIndex >= 40) throw new Error(`Report ${report.id} still ${report.status} after 40 checks`);\nreturn [{ json: { ...report, done: false } }];"
+      },
+      "id": "abe63699-0959-4f86-8a30-e5fd5073523b",
+      "position": [
+        4320,
+        300
+      ]
+    },
+    {
+      "name": "operations report done",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "149d7853-7dcc-4d6c-8572-dcabaec87d60",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "90c863ca-73e9-42a3-8347-0281f2dd24db",
+      "position": [
+        4560,
+        300
+      ]
+    },
+    {
+      "name": "Link operations report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request operations report').first().json.reportId }}/links",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf01\", $('Slot').first().json.market, $('Slot').first().json.slot, \"link-daily_operations\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ expiresInHours: 168 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "c6eaf226-4642-46f1-83f9-8bb354d081b5",
+      "position": [
+        4800,
+        300
+      ]
+    },
+    {
+      "name": "Compose message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const slot = $('Slot').first().json;\nconst parts = [\"discovery\",\"operations\"].map((label) => {\n  const report = $(`Get ${label} report`).last().json;\n  const link = $(`Link ${label} report`).first().json;\n  return `${report.summary ?? ''}\\n${link.url}`;\n});\nconst text = [`[${slot.market ?? 'ALL'}] Daily discovery and operations · ${slot.date}`, ...parts, 'Links expire in 7 days.'].join('\\n\\n');\nreturn [{ json: { text: text.slice(0, 4000) } }];"
+      },
+      "id": "4f1568ba-7b9b-4a04-8632-456ed4dd5fa1",
+      "position": [
+        5040,
+        300
+      ]
+    },
+    {
+      "name": "Notify owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "={{ $env.AUTOPILOT_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "autopilot-telegram",
+          "name": "Autopilot Telegram bot"
+        }
+      },
+      "id": "269de257-777a-4039-8580-8d47ce1d383d",
+      "position": [
+        5280,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Wait for discovery": {
+      "main": [
+        [
+          {
+            "node": "Get discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get discovery": {
+      "main": [
+        [
+          {
+            "node": "Is discovery done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is discovery done?": {
+      "main": [
+        [
+          {
+            "node": "discovery done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "discovery done": {
+      "main": [
+        [
+          {
+            "node": "Request discovery report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for discovery report": {
+      "main": [
+        [
+          {
+            "node": "Get discovery report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get discovery report": {
+      "main": [
+        [
+          {
+            "node": "Is discovery report done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is discovery report done?": {
+      "main": [
+        [
+          {
+            "node": "discovery report done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "discovery report done": {
+      "main": [
+        [
+          {
+            "node": "Link discovery report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for discovery report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request discovery report": {
+      "main": [
+        [
+          {
+            "node": "Wait for discovery report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for operations report": {
+      "main": [
+        [
+          {
+            "node": "Get operations report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get operations report": {
+      "main": [
+        [
+          {
+            "node": "Is operations report done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is operations report done?": {
+      "main": [
+        [
+          {
+            "node": "operations report done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "operations report done": {
+      "main": [
+        [
+          {
+            "node": "Link operations report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for operations report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request operations report": {
+      "main": [
+        [
+          {
+            "node": "Wait for operations report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 06:00": {
+      "main": [
+        [
+          {
+            "node": "Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot": {
+      "main": [
+        [
+          {
+            "node": "Start discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start discovery": {
+      "main": [
+        [
+          {
+            "node": "Wait for discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link discovery report": {
+      "main": [
+        [
+          {
+            "node": "Request operations report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link operations report": {
+      "main": [
+        [
+          {
+            "node": "Compose message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose message": {
+      "main": [
+        [
+          {
+            "node": "Notify owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "errorWorkflow": "aapwf00000000000",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "daily"
+    },
+    {
+      "name": "ID"
+    }
+  ]
+}

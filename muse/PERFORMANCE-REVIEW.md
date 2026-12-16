@@ -1,6 +1,6 @@
 # Muse Playbook — Performance Review
 
-Review each market independently.
+Review each market independently, from its *Weekly optimization* report (see `REPORTS.md`).
 
 - Confirm metrics use comparable windows and definitions.
 - Segment by product, niche, angle, hook and video duration.

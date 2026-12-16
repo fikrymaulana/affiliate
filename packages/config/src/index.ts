@@ -36,6 +36,10 @@ const EnvSchema = z.object({
   MOCK_PROVIDERS: z.enum(['true', 'false']).optional(),
   /** 32-byte key (hex or base64) for the encrypted secret store; needed once OAuth tokens exist. */
   SECRETS_ENCRYPTION_KEY: z.string().min(1).optional(),
+  /** HMAC key for signed report links; at least 32 characters. Required in production. */
+  REPORT_LINK_SECRET: z.string().min(32).optional(),
+  /** Base URL that signed report links point at (as reached by the browser opening them). */
+  PUBLIC_BASE_URL: z.url().optional(),
 });
 
 export type PublishMode = z.infer<typeof EnvSchema>['PUBLISH_MODE'];
@@ -67,6 +71,7 @@ export interface AppConfig {
   media: { ffmpegPath: string; ffprobePath: string; fontFiles: string[] | undefined };
   mockProviders: boolean;
   secretsEncryptionKey: string | undefined;
+  reportLinks: { secret: string | undefined; baseUrl: string };
 }
 
 export class ConfigError extends Error {
@@ -96,6 +101,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (mockProviders && e.NODE_ENV === 'production') {
     throw new ConfigError(['MOCK_PROVIDERS: mock providers must not be enabled in production']);
   }
+  if (!e.REPORT_LINK_SECRET && e.NODE_ENV === 'production') {
+    throw new ConfigError(['REPORT_LINK_SECRET: required in production']);
+  }
   return {
     nodeEnv: e.NODE_ENV,
     logLevel: e.LOG_LEVEL,
@@ -121,6 +129,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         .filter(Boolean),
     },
     secretsEncryptionKey: e.SECRETS_ENCRYPTION_KEY,
+    reportLinks: {
+      secret: e.REPORT_LINK_SECRET,
+      baseUrl: (e.PUBLIC_BASE_URL ?? `http://localhost:${e.API_PORT}`).replace(/\/+$/, ''),
+    },
   };
 }
 
@@ -131,6 +143,10 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     postgres: { ...config.postgres, password: '[REDACTED]' },
     redis: { ...config.redis, password: '[REDACTED]' },
     secretsEncryptionKey: config.secretsEncryptionKey ? '[REDACTED]' : undefined,
+    reportLinks: {
+      ...config.reportLinks,
+      secret: config.reportLinks.secret ? '[REDACTED]' : undefined,
+    },
   };
 }
 

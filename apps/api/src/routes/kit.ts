@@ -4,6 +4,7 @@ import type { ApiRole } from '@autopilot/contracts';
 import type { Pool } from '@autopilot/database';
 import type { BlobStore } from '@autopilot/storage';
 import type { PublishingSettings } from '@autopilot/domain';
+import type { ReportLinkSettings } from '../report-links.js';
 import { defineRoute, type RegisteredRoute, type RouteSpec } from '../route.js';
 
 export const READ_ALL: readonly ApiRole[] = ['owner', 'reviewer', 'automation', 'operator_agent'];
@@ -13,6 +14,8 @@ export interface DomainSettings {
   blobs: BlobStore;
   /** Publishing gate inputs: environment mode, daily cap and the provider resolver. */
   publishing: PublishingSettings;
+  /** Signing key and base URL for read-only report links. */
+  reportLinks: ReportLinkSettings;
 }
 
 /** Binds route registration to one app, pool and registry. */

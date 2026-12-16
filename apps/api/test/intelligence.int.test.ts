@@ -138,15 +138,18 @@ describe('product intelligence API (PostgreSQL)', () => {
     expect((await h.call('owner', 'GET', '/v1/jobs/no-such-job')).status).toBe(404);
   });
 
-  it('refuses workflows that have not shipped yet', async () => {
-    const res = await h.call('automation', 'POST', '/v1/agent/runs', {
-      body: { workflow: 'optimization-report', market: 'ID' },
-    });
-    expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({
-      code: 'WORKFLOW_NOT_AVAILABLE',
-      message: expect.stringContaining('Phase 7') as unknown,
-    });
+  it('starts resource workflows only through their endpoint', async () => {
+    for (const [workflow, endpoint] of [
+      ['publication-execute', 'POST /publications/{publicationId}/execute'],
+      ['optimization-report', 'POST /reports'],
+      ['content-render', 'POST /content/{contentId}/render'],
+    ]) {
+      const res = await h.call('automation', 'POST', '/v1/agent/runs', {
+        body: { workflow, market: 'ID', input: { publicationId: productId } },
+      });
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'WORKFLOW_HAS_ENDPOINT', details: { endpoint } });
+    }
   });
 
   it('lets operator_agent read job status but not start scoring', async () => {

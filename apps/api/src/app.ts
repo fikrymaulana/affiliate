@@ -15,6 +15,7 @@ import { IMPORT_BODY_LIMIT, importRoutes } from './routes/imports.js';
 import { routeKit, type DomainSettings } from './routes/kit.js';
 import { operationsRoutes } from './routes/operations.js';
 import { publishingRoutes } from './routes/publishing.js';
+import { reportViewRoutes } from './routes/report-views.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -80,6 +81,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         publishingRoutes(kit);
         operationsRoutes(kit);
         importRoutes(kit);
+        reportViewRoutes(v1, deps.domain.pool, deps.domain.settings.reportLinks);
       }
       await deps.routes?.(v1);
     },

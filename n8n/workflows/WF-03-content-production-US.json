@@ -1,0 +1,193 @@
+{
+  "id": "aapwf03US0000000",
+  "name": "WF-03 Content production (US)",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Every 4 hours. Starts content production for each active US campaign. The worker drafts packages for human approval and renders only approved ones; failures become exceptions that WF-04 relays. Business logic lives in the API and workers. This workflow only triggers runs, reads results and notifies. It never calls TikTok, never executes publications, and every write carries an Idempotency-Key derived from workflow + market + slot, so re-running a slot is a no-op.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "4eaa441a-0d61-41b4-8bd9-592a09ce1eab",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "Every 4 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 */4 * * *"
+            }
+          ]
+        }
+      },
+      "id": "51f3863f-7cc4-4970-8174-d0a22ff01961",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const market = \"US\";\nconst now = DateTime.now().setZone(\"America/New_York\");\nconst date = now.toISODate();\nconst slot = now.startOf('hour').set({ hour: Math.floor(now.hour / 4) * 4 }).toFormat(\"yyyy-LL-dd'T'HH\");\nreturn [{ json: { market, date, slot, workflow: $workflow.name } }];"
+      },
+      "id": "c8888487-552f-4db9-85f8-db572afe9962",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "List active campaigns",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/campaigns?market={{ $('Slot').first().json.market }}&status=active&limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "8e94230a-5b23-4731-8e66-2b944840d744",
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "name": "One item per campaign",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $input.first().json.items.map((c) => ({ json: { campaignId: c.id } }));"
+      },
+      "id": "e64db5f9-7889-42a2-8b7e-7fb4ba967cd3",
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Start production",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/agent/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf03\", $('Slot').first().json.market, $('Slot').first().json.slot, 'production', $json.campaignId].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'content-production', market: $('Slot').first().json.market, input: { campaignId: $json.campaignId } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "dc476594-46d5-4297-8f2e-1f5253607e01",
+      "position": [
+        1440,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 4 hours": {
+      "main": [
+        [
+          {
+            "node": "Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot": {
+      "main": [
+        [
+          {
+            "node": "List active campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List active campaigns": {
+      "main": [
+        [
+          {
+            "node": "One item per campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per campaign": {
+      "main": [
+        [
+          {
+            "node": "Start production",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York",
+    "errorWorkflow": "aapwf00000000000",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "content"
+    },
+    {
+      "name": "US"
+    }
+  ]
+}

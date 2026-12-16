@@ -1,0 +1,556 @@
+{
+  "id": "aapwf02US0000000",
+  "name": "WF-02 Weekly campaign planning (US)",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Mondays 07:00 America/New_York. Asks the planner to propose products for each draft or active US campaign (it never selects or activates), then sends the campaign report. Business logic lives in the API and workers. This workflow only triggers runs, reads results and notifies. It never calls TikTok, never executes publications, and every write carries an Idempotency-Key derived from workflow + market + slot, so re-running a slot is a no-op.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "ec8ad742-25c2-4bc1-83d7-769bfc0995b1",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "Mondays 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "2925351e-b3bb-481a-808b-8bbd97258bcb",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const market = \"US\";\nconst now = DateTime.now().setZone(\"America/New_York\");\nconst date = now.toISODate();\nconst slot = now.toFormat(\"kkkk-'W'WW\");\nreturn [{ json: { market, date, slot, workflow: $workflow.name } }];"
+      },
+      "id": "a7116221-f42c-43c1-8761-e50344de1e18",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "List campaigns",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/campaigns?market={{ $('Slot').first().json.market }}&limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "8045ea45-30d5-406d-8746-bfefbae64762",
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "name": "Plannable campaigns",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const campaigns = $input.first().json.items.filter((c) => c.status === 'draft' || c.status === 'active');\nreturn campaigns.length ? campaigns.map((c) => ({ json: { campaignId: c.id, plan: true } })) : [{ json: { plan: false } }];"
+      },
+      "id": "95b56694-6ddd-4396-8575-35a8b764c218",
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Any to plan",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "408b4516-9632-4d97-86bd-d6e313b39b9f",
+              "leftValue": "={{ $json.plan }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "29351f2b-c282-4587-8dad-a7fe0966672b",
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "name": "Propose products",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/campaigns/{{ $json.campaignId }}/plan",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf02\", $('Slot').first().json.market, $('Slot').first().json.slot, 'plan', $json.campaignId].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "2e371bb4-3013-4c6e-8f9a-caac7a175368",
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "name": "Continue once",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: {} }];"
+      },
+      "id": "81f89ea8-f498-4ee1-8232-0e2bc5976d50",
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "name": "Request campaign report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf02\", $('Slot').first().json.market, $('Slot').first().json.slot, \"report-weekly_campaign\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: \"weekly_campaign\", market: $('Slot').first().json.market }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "5f131e2c-1c9d-4de4-8cf9-f8310736e0b6",
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "name": "Wait for campaign report",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "5ff40af9-07fb-40dd-80d3-3cd4994b6364",
+      "position": [
+        2400,
+        300
+      ]
+    },
+    {
+      "name": "Get campaign report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request campaign report').first().json.reportId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "ef470b92-517e-48b9-84d7-9ac9094b576f",
+      "position": [
+        2640,
+        300
+      ]
+    },
+    {
+      "name": "Is campaign report done?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const report = $input.first().json;\nif (report.status === 'ready') return [{ json: { ...report, done: true } }];\nif (report.status === 'failed') throw new Error(`Report ${report.id} failed: ${report.summary ?? 'no reason recorded'}`);\nif ($runIndex >= 40) throw new Error(`Report ${report.id} still ${report.status} after 40 checks`);\nreturn [{ json: { ...report, done: false } }];"
+      },
+      "id": "6c2b4818-385e-4970-87ed-9fe0f97ce515",
+      "position": [
+        2880,
+        300
+      ]
+    },
+    {
+      "name": "campaign report done",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a96d6606-2348-4c46-8970-759ad931b710",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bbf6b159-f56b-4dbb-85dc-0da7162d10f4",
+      "position": [
+        3120,
+        300
+      ]
+    },
+    {
+      "name": "Link campaign report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request campaign report').first().json.reportId }}/links",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf02\", $('Slot').first().json.market, $('Slot').first().json.slot, \"link-weekly_campaign\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ expiresInHours: 168 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "100ad397-78ad-4223-8a3d-5f1a674478c7",
+      "position": [
+        3360,
+        300
+      ]
+    },
+    {
+      "name": "Compose message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const slot = $('Slot').first().json;\nconst parts = [\"campaign\"].map((label) => {\n  const report = $(`Get ${label} report`).last().json;\n  const link = $(`Link ${label} report`).first().json;\n  return `${report.summary ?? ''}\\n${link.url}`;\n});\nconst text = [`[${slot.market ?? 'ALL'}] Weekly campaigns · ${slot.date}`, ...parts, 'Links expire in 7 days.'].join('\\n\\n');\nreturn [{ json: { text: text.slice(0, 4000) } }];"
+      },
+      "id": "d3a783ad-84d7-4d43-81a6-65ee58896f26",
+      "position": [
+        3600,
+        300
+      ]
+    },
+    {
+      "name": "Notify owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "={{ $env.AUTOPILOT_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "autopilot-telegram",
+          "name": "Autopilot Telegram bot"
+        }
+      },
+      "id": "31e284da-b8c8-4d66-85c4-7ed06a755ca1",
+      "position": [
+        3840,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Wait for campaign report": {
+      "main": [
+        [
+          {
+            "node": "Get campaign report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get campaign report": {
+      "main": [
+        [
+          {
+            "node": "Is campaign report done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is campaign report done?": {
+      "main": [
+        [
+          {
+            "node": "campaign report done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "campaign report done": {
+      "main": [
+        [
+          {
+            "node": "Link campaign report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for campaign report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request campaign report": {
+      "main": [
+        [
+          {
+            "node": "Wait for campaign report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mondays 07:00": {
+      "main": [
+        [
+          {
+            "node": "Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot": {
+      "main": [
+        [
+          {
+            "node": "List campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List campaigns": {
+      "main": [
+        [
+          {
+            "node": "Plannable campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plannable campaigns": {
+      "main": [
+        [
+          {
+            "node": "Any to plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any to plan": {
+      "main": [
+        [
+          {
+            "node": "Propose products",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Continue once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propose products": {
+      "main": [
+        [
+          {
+            "node": "Continue once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue once": {
+      "main": [
+        [
+          {
+            "node": "Request campaign report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link campaign report": {
+      "main": [
+        [
+          {
+            "node": "Compose message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose message": {
+      "main": [
+        [
+          {
+            "node": "Notify owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York",
+    "errorWorkflow": "aapwf00000000000",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "weekly"
+    },
+    {
+      "name": "US"
+    }
+  ]
+}

@@ -80,9 +80,10 @@ export const WORKFLOW_AVAILABILITY: Record<AgentRun['workflow'], true | string> 
   'content-production': true,
   'publication-execute': true,
   'publication-reconcile': true,
-  'publication-monitor': 'Phase 7',
+  'publication-monitor': true,
   'analytics-ingestion': true,
-  'optimization-report': 'Phase 7',
+  'optimization-report': true,
+  'report-generation': true,
 };
 
 /** Queue event that asks a worker to execute an agent run. */
@@ -139,6 +140,32 @@ export async function getRun(db: Queryable, id: string) {
  * Creates a queued run and, in the same transaction, the outbox event that hands it to a worker.
  * Refused while jobs are paused for the market.
  */
+/**
+ * Workflows that act on one resource are started only through their endpoint, which validates
+ * the resource and records the request (the publishing gate, report rows, approval checks).
+ */
+export const ENDPOINT_ONLY: Partial<Record<AgentRun['workflow'], string>> = {
+  'product-scoring': 'POST /products/{productId}/score',
+  'campaign-planning': 'POST /campaigns/{campaignId}/plan',
+  'content-render': 'POST /content/{contentId}/render',
+  'compliance-check': 'POST /content/{contentId}/compliance',
+  'publication-execute': 'POST /publications/{publicationId}/execute',
+  'publication-reconcile': 'POST /publications/{publicationId}/reconcile',
+  'report-generation': 'POST /reports',
+  'optimization-report': 'POST /reports',
+};
+
+/** `POST /agent/runs`: starts a market-level workflow on request. */
+export async function requestRun(ctx: DomainContext, input: z.infer<typeof AgentRunInput>) {
+  const endpoint = ENDPOINT_ONLY[input.workflow];
+  if (endpoint) {
+    throw conflict('WORKFLOW_HAS_ENDPOINT', `Start ${input.workflow} with ${endpoint}.`, {
+      endpoint,
+    });
+  }
+  return startRun(ctx, input);
+}
+
 export async function startRun(
   ctx: DomainContext,
   input: z.infer<typeof AgentRunInput>,
@@ -205,6 +232,8 @@ interface ReportRow extends KeysetRow {
     'daily_discovery' | 'daily_operations' | 'weekly_campaign' | 'weekly_optimization' | 'custom';
   period_start: string | null;
   period_end: string | null;
+  window_start: Date | null;
+  window_end: Date | null;
   status: 'queued' | 'generating' | 'ready' | 'failed';
   summary: string | null;
   content: Record<string, unknown>;
@@ -219,6 +248,8 @@ const toReport = (r: ReportRow) => ({
   market: r.market,
   periodStart: r.period_start,
   periodEnd: r.period_end,
+  windowStart: iso(r.window_start),
+  windowEnd: iso(r.window_end),
   status: r.status,
   summary: r.summary,
   content: r.content,
@@ -298,13 +329,16 @@ export async function listExceptions(
     market?: MarketCode | undefined;
     status?: ExceptionRow['status'] | undefined;
     severity?: ExceptionRow['severity'] | undefined;
+    createdAfter?: string | undefined;
   },
   page: PageRequest,
 ) {
   const filter = new SqlFilter()
     .whereIf(query.market, 'm.code = ?')
     .whereIf(query.status, 'e.status = ?')
-    .whereIf(query.severity, 'e.severity = ?');
+    .whereIf(query.severity, 'e.severity = ?')
+    // At the millisecond precision the API reports, so a returned createdAt works as a watermark.
+    .whereIf(query.createdAfter, "date_trunc('milliseconds', e.created_at) > ?::timestamptz");
   const tail = keyset(filter, page, EXCEPTION_KEYSET);
   const { rows } = await db.query<ExceptionRow>(
     `${EXCEPTION_SELECT} ${filter.toSql()} ${tail}`,
@@ -323,6 +357,51 @@ export interface NewException {
   resourceType?: string;
   resourceId?: string;
   traceId?: string;
+}
+
+/**
+ * An automation (n8n) workflow failed outside the API: recorded as an `automation_failure`
+ * exception so the owner sees it in reports, with the n8n execution for correlation.
+ */
+export async function recordAutomationFailure(
+  ctx: DomainContext,
+  input: {
+    market?: MarketCode | undefined;
+    severity: ExceptionRow['severity'];
+    workflow: string;
+    title: string;
+    executionId?: string | undefined;
+    executionUrl?: string | undefined;
+    runId?: string | undefined;
+    details?: Record<string, unknown> | undefined;
+  },
+) {
+  return withTransaction(ctx.pool, async (tx) => {
+    const market = input.market ? await findMarket(tx, input.market) : null;
+    const id = await raiseException(tx, {
+      marketId: market?.id ?? null,
+      severity: input.severity,
+      category: 'automation_failure',
+      title: input.title,
+      details: {
+        ...input.details,
+        workflow: input.workflow,
+        executionId: input.executionId ?? null,
+        executionUrl: input.executionUrl ?? null,
+      },
+      ...(input.runId ? { resourceType: 'agent_run', resourceId: input.runId } : {}),
+      ...(ctx.traceId ? { traceId: ctx.traceId } : {}),
+    });
+    await recordAudit(tx, ctx, {
+      action: 'automation.failed',
+      resourceType: 'exception',
+      resourceId: id,
+      ...(market ? { marketId: market.id } : {}),
+      details: { workflow: input.workflow, executionId: input.executionId ?? null },
+    });
+    const { rows } = await tx.query<ExceptionRow>(`${EXCEPTION_SELECT} WHERE e.id = $1`, [id]);
+    return toException(rows[0] as ExceptionRow);
+  });
 }
 
 /** Raises an exception for owner attention (workers use this from later phases). */

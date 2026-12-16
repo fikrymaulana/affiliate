@@ -1,0 +1,19 @@
+{
+  "name": "@autopilot/n8n-workflows",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Generates the version-controlled n8n workflow exports in n8n/workflows.",
+  "exports": {
+    ".": {
+      "autopilot-source": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:workflows": "tsx --conditions=autopilot-source src/cli.ts"
+  },
+  "dependencies": {
+    "@autopilot/config": "workspace:*"
+  }
+}

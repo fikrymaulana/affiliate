@@ -1,0 +1,376 @@
+{
+  "id": "aapwf06ID0000000",
+  "name": "WF-06 Weekly optimization report (ID)",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Sundays 18:00 Asia/Jakarta. Generates the weekly optimization report for ID (only matching attribution windows, winners only with enough posts and clicks) and sends its link. Business logic lives in the API and workers. This workflow only triggers runs, reads results and notifies. It never calls TikTok, never executes publications, and every write carries an Idempotency-Key derived from workflow + market + slot, so re-running a slot is a no-op.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "0b1ca291-2283-492e-889a-6be573f5924c",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "Sundays 18:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "2378a812-0e64-47df-839f-93f7aefc5f24",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const market = \"ID\";\nconst now = DateTime.now().setZone(\"Asia/Jakarta\");\nconst date = now.toISODate();\nconst slot = now.toFormat(\"kkkk-'W'WW\");\nreturn [{ json: { market, date, slot, workflow: $workflow.name } }];"
+      },
+      "id": "3a4ac3e1-3a68-4b4a-876b-d9191ecbde9b",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "Request optimization report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf06\", $('Slot').first().json.market, $('Slot').first().json.slot, \"report-weekly_optimization\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: \"weekly_optimization\", market: $('Slot').first().json.market }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "d975c54e-a9f4-4188-80aa-4de66c7ac770",
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "name": "Wait for optimization report",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "186e8865-5591-43ad-830c-9691054e62a2",
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Get optimization report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request optimization report').first().json.reportId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "f536678c-f3fd-423e-8f68-d9023c9c3846",
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "name": "Is optimization report done?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const report = $input.first().json;\nif (report.status === 'ready') return [{ json: { ...report, done: true } }];\nif (report.status === 'failed') throw new Error(`Report ${report.id} failed: ${report.summary ?? 'no reason recorded'}`);\nif ($runIndex >= 40) throw new Error(`Report ${report.id} still ${report.status} after 40 checks`);\nreturn [{ json: { ...report, done: false } }];"
+      },
+      "id": "5f9d5f47-045d-468d-855a-65d1cba48e1d",
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "name": "optimization report done",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e2d9ef30-136e-4990-8200-ae499827f543",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1d7f9731-f4c0-44f3-8ffb-3e43384c1414",
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "name": "Link optimization report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/reports/{{ $('Request optimization report').first().json.reportId }}/links",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf06\", $('Slot').first().json.market, $('Slot').first().json.slot, \"link-weekly_optimization\"].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ expiresInHours: 168 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "efe14688-255e-46f2-8990-b12ca25fadb0",
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "name": "Compose message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const slot = $('Slot').first().json;\nconst parts = [\"optimization\"].map((label) => {\n  const report = $(`Get ${label} report`).last().json;\n  const link = $(`Link ${label} report`).first().json;\n  return `${report.summary ?? ''}\\n${link.url}`;\n});\nconst text = [`[${slot.market ?? 'ALL'}] Weekly optimization · ${slot.date}`, ...parts, 'Links expire in 7 days.'].join('\\n\\n');\nreturn [{ json: { text: text.slice(0, 4000) } }];"
+      },
+      "id": "d5159d59-f32c-4424-872b-25b76c432514",
+      "position": [
+        2400,
+        300
+      ]
+    },
+    {
+      "name": "Notify owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "={{ $env.AUTOPILOT_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "autopilot-telegram",
+          "name": "Autopilot Telegram bot"
+        }
+      },
+      "id": "4eb52c11-fbed-4a71-8d15-472e0b1c413d",
+      "position": [
+        2640,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Wait for optimization report": {
+      "main": [
+        [
+          {
+            "node": "Get optimization report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get optimization report": {
+      "main": [
+        [
+          {
+            "node": "Is optimization report done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is optimization report done?": {
+      "main": [
+        [
+          {
+            "node": "optimization report done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "optimization report done": {
+      "main": [
+        [
+          {
+            "node": "Link optimization report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for optimization report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request optimization report": {
+      "main": [
+        [
+          {
+            "node": "Wait for optimization report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sundays 18:00": {
+      "main": [
+        [
+          {
+            "node": "Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot": {
+      "main": [
+        [
+          {
+            "node": "Request optimization report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link optimization report": {
+      "main": [
+        [
+          {
+            "node": "Compose message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose message": {
+      "main": [
+        [
+          {
+            "node": "Notify owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "errorWorkflow": "aapwf00000000000",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "weekly"
+    },
+    {
+      "name": "ID"
+    }
+  ]
+}

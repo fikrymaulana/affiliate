@@ -577,3 +577,74 @@ export async function requestReconcile(ctx: DomainContext, publicationId: string
   });
   return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
 }
+
+/** How long a publication may sit in a state before the monitor raises it (WF-04). */
+export const STUCK_AFTER = {
+  overdueQueuedMinutes: 30,
+  inFlightMinutes: 60,
+  awaitingCreatorHours: 24,
+} as const;
+
+const STUCK_RULES = [
+  {
+    category: 'publication_overdue',
+    severity: 'warning',
+    title:
+      'Publication is overdue: the scheduler has not picked it up (jobs paused or worker down?)',
+    where: `p.status = 'queued' AND p.scheduled_at < now() - make_interval(mins => ${STUCK_AFTER.overdueQueuedMinutes})`,
+  },
+  {
+    category: 'publication_stuck',
+    severity: 'critical',
+    title: 'Publication has been in flight for over an hour without a final provider status',
+    where: `p.status IN ('submitting', 'processing', 'reconciling') AND p.submitted_at < now() - make_interval(mins => ${STUCK_AFTER.inFlightMinutes})`,
+  },
+  {
+    category: 'creator_action_pending',
+    severity: 'warning',
+    title: 'A draft has waited over a day for the creator to finish it in the TikTok app',
+    where: `p.status = 'awaiting_creator_action' AND p.submitted_at < now() - make_interval(hours => ${STUCK_AFTER.awaitingCreatorHours})`,
+  },
+] as const;
+
+/**
+ * WF-04 backend half: raises one exception per stuck publication and rule in a market, unless an
+ * unresolved one already exists. n8n only relays new exceptions; it never acts on publications.
+ */
+export async function monitorPublications(ctx: DomainContext, market: MarketCode) {
+  const raised: Record<string, number> = {};
+  await withTransaction(ctx.pool, async (tx) => {
+    for (const rule of STUCK_RULES) {
+      const { rows } = await tx.query<{
+        id: string;
+        market_id: string;
+        account_id: string;
+        status: string;
+        status_reason: string | null;
+      }>(
+        `SELECT p.id, p.market_id, p.account_id, p.status, p.status_reason
+           FROM publications p JOIN markets m ON m.id = p.market_id
+          WHERE m.code = $1 AND ${rule.where}
+            AND NOT EXISTS (SELECT 1 FROM exceptions e WHERE e.resource_type = 'publication' AND e.resource_id = p.id
+                             AND e.category = $2 AND e.status <> 'resolved')
+          ORDER BY p.id`,
+        [market, rule.category],
+      );
+      for (const p of rows) {
+        await raiseException(tx, {
+          marketId: p.market_id,
+          accountId: p.account_id,
+          severity: rule.severity,
+          category: rule.category,
+          title: rule.title,
+          details: { status: p.status, statusReason: p.status_reason },
+          resourceType: 'publication',
+          resourceId: p.id,
+          ...(ctx.traceId ? { traceId: ctx.traceId } : {}),
+        });
+      }
+      raised[rule.category] = rows.length;
+    }
+  });
+  return { market, raised };
+}

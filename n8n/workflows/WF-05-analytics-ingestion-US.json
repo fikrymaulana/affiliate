@@ -1,0 +1,135 @@
+{
+  "id": "aapwf05US0000000",
+  "name": "WF-05 Analytics ingestion (US)",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Every 6 hours. Starts analytics ingestion for US; the worker pulls only capabilities that are available and records orders and statements only when they changed. Business logic lives in the API and workers. This workflow only triggers runs, reads results and notifies. It never calls TikTok, never executes publications, and every write carries an Idempotency-Key derived from workflow + market + slot, so re-running a slot is a no-op.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "874541e6-2b06-48c8-8245-ed3dcf17c271",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "Every 6 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 */6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "b16dbc2a-397e-4558-8ff2-db1c044c1ed1",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const market = \"US\";\nconst now = DateTime.now().setZone(\"America/New_York\");\nconst date = now.toISODate();\nconst slot = now.startOf('hour').set({ hour: Math.floor(now.hour / 6) * 6 }).toFormat(\"yyyy-LL-dd'T'HH\");\nreturn [{ json: { market, date, slot, workflow: $workflow.name } }];"
+      },
+      "id": "f448db96-2821-43a7-8bd0-e80ded9abc41",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "Start ingestion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/agent/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ [\"wf05\", $('Slot').first().json.market, $('Slot').first().json.slot, 'ingestion'].filter(Boolean).join(':') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'analytics-ingestion', market: $('Slot').first().json.market }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "id": "afe6f160-df93-46a6-8d08-6fc91fd14c6e",
+      "position": [
+        960,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 6 hours": {
+      "main": [
+        [
+          {
+            "node": "Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot": {
+      "main": [
+        [
+          {
+            "node": "Start ingestion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York",
+    "errorWorkflow": "aapwf00000000000",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "analytics"
+    },
+    {
+      "name": "US"
+    }
+  ]
+}

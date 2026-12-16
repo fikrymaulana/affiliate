@@ -4,6 +4,7 @@ import { createLogger } from '@autopilot/observability';
 import { createRedis, pingRedis } from '@autopilot/queue';
 import { LocalFsBlobStore } from '@autopilot/storage';
 import { createProviderRegistry, publishingResolver } from '@autopilot/providers';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { buildApp } from './app.js';
 
@@ -13,6 +14,13 @@ const logger = createLogger({ service: 'api', level: config.logLevel });
 const pool = createPool(config.postgres, { applicationName: 'api' });
 const redis = createRedis(config.redis);
 
+// Production refuses to start without REPORT_LINK_SECRET (see config). Elsewhere a missing secret
+// gets a per-process key: links work until the API restarts.
+const reportLinkSecret = config.reportLinks.secret ?? randomBytes(32).toString('base64url');
+if (!config.reportLinks.secret) {
+  logger.warn('REPORT_LINK_SECRET is not set; report links stop working when the API restarts');
+}
+
 const app = await buildApp({
   logger,
   apiClients: new PgApiClientStore(pool),
@@ -21,6 +29,7 @@ const app = await buildApp({
     pool,
     settings: {
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
+      reportLinks: { secret: reportLinkSecret, baseUrl: config.reportLinks.baseUrl },
       publishing: {
         production: config.nodeEnv === 'production',
         environmentMode: config.publishMode,

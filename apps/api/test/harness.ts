@@ -70,6 +70,10 @@ export async function createHarness(
       pool: db.pool,
       settings: {
         blobs: new LocalFsBlobStore(blobDir),
+        reportLinks: {
+          secret: 'test-report-link-secret-0123456789abcdef',
+          baseUrl: 'http://localhost:3000',
+        },
         publishing: {
           production: false,
           environmentMode: 'disabled',

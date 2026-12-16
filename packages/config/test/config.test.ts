@@ -48,18 +48,47 @@ describe('describeConfig', () => {
   });
 });
 
+const production = {
+  NODE_ENV: 'production',
+  DATA_DIR: '/data',
+  REPORT_LINK_SECRET: 'link-secret-value-0123456789abcdefghij',
+};
+
+describe('report links', () => {
+  it('requires a link secret in production only', () => {
+    expect(() => loadConfig({ ...base, ...production, REPORT_LINK_SECRET: undefined })).toThrow(
+      /REPORT_LINK_SECRET: required in production/,
+    );
+    expect(loadConfig({ ...base }).reportLinks).toEqual({
+      secret: undefined,
+      baseUrl: 'http://localhost:3000',
+    });
+  });
+
+  it('rejects a short secret, trims the base URL and redacts the secret', () => {
+    expect(() => loadConfig({ ...base, REPORT_LINK_SECRET: 'short' })).toThrow(
+      /REPORT_LINK_SECRET/,
+    );
+    const config = loadConfig({
+      ...base,
+      ...production,
+      PUBLIC_BASE_URL: 'https://ops.example.test/',
+    });
+    expect(config.reportLinks.baseUrl).toBe('https://ops.example.test');
+    expect(JSON.stringify(describeConfig(config))).not.toContain('link-secret-value');
+  });
+});
+
 describe('provider settings', () => {
   it('enables mock providers by default outside production only', () => {
     expect(loadConfig({ ...base, NODE_ENV: 'development' }).mockProviders).toBe(true);
-    expect(loadConfig({ ...base, NODE_ENV: 'production', DATA_DIR: '/data' }).mockProviders).toBe(
-      false,
-    );
+    expect(loadConfig({ ...base, ...production }).mockProviders).toBe(false);
   });
 
   it('refuses mock providers in production', () => {
-    expect(() =>
-      loadConfig({ ...base, NODE_ENV: 'production', MOCK_PROVIDERS: 'true', DATA_DIR: '/data' }),
-    ).toThrow(/must not be enabled in production/);
+    expect(() => loadConfig({ ...base, ...production, MOCK_PROVIDERS: 'true' })).toThrow(
+      /must not be enabled in production/,
+    );
   });
 
   it('redacts the secrets key', () => {

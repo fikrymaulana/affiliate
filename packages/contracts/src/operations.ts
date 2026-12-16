@@ -74,6 +74,8 @@ export const Report = z.object({
   market: MarketCode.nullable(),
   periodStart: DateOnly.nullable(),
   periodEnd: DateOnly.nullable(),
+  windowStart: DateTime.nullable(),
+  windowEnd: DateTime.nullable(),
   status: z.enum(['queued', 'generating', 'ready', 'failed']),
   summary: z.string().nullable(),
   content: JsonObject,
@@ -82,6 +84,22 @@ export const Report = z.object({
   completedAt: DateTime.nullable(),
 });
 export const ReportPage = page(Report);
+
+export const ReportAccepted = z.object({
+  jobId: z.string(),
+  status: z.literal('queued'),
+  runId: Uuid,
+  reportId: Uuid,
+});
+
+export const ReportLinkInput = z.object({
+  expiresInHours: z.number().int().min(1).max(720).default(168),
+});
+
+export const ReportLink = z.object({
+  url: z.url(),
+  expiresAt: DateTime,
+});
 
 export const OperationalException = z.object({
   id: Uuid,
@@ -101,6 +119,17 @@ export const OperationalException = z.object({
   resolvedBy: z.string().nullable(),
 });
 export const ExceptionPage = page(OperationalException);
+
+export const AutomationFailureInput = z.object({
+  workflow: z.string().min(1).max(120),
+  title: z.string().min(3).max(300),
+  severity: Severity.default('warning'),
+  market: MarketCode.optional(),
+  executionId: z.string().max(120).optional(),
+  executionUrl: z.url().max(2048).optional(),
+  runId: Uuid.optional(),
+  details: JsonObject.optional(),
+});
 
 export const ExceptionUpdate = z.object({
   status: z.enum(['acknowledged', 'resolved']),

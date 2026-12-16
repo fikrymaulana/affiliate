@@ -16,7 +16,7 @@ Implementation package for a Muse-operated, multi-market TikTok Shop affiliate b
 4. Apply SQL migrations in `database/migrations/`.
 5. Use `openapi/openapi.yaml` as the API contract.
 6. Start local infrastructure with `podman compose up -d` (or `docker compose up -d`) from the repository root.
-7. Import/implement the workflows described in `n8n/`.
+7. Set up the n8n workflows: follow `n8n/README.md` (credentials, import, activation).
 8. Give Claude Code the prompts in `claude-code/` in numerical order.
 9. Configure Muse using `muse/` only after account and connector capabilities are verified.
 
@@ -60,6 +60,7 @@ pnpm dev:worker
 | `pnpm build` | Compile every package to `dist/` |
 | `pnpm db:status` | Applied and pending migrations |
 | `pnpm apikey list` / `pnpm apikey revoke --name <name>` | Manage API clients (roles: `owner`, `reviewer`, `automation`) |
+| `pnpm n8n:build` | Regenerate the n8n workflow exports in `n8n/workflows/` from `packages/n8n-workflows` |
 
 Owner data (products, analytics, orders, commission statements, costs) is imported per market as CSV or JSON:
 
@@ -108,7 +109,7 @@ packages/queue      Redis connection, kill-switch processor guard
 - `docs/`: PRD, architecture, contracts, assumptions and operations.
 - `database/migrations/`: ordered PostgreSQL migrations.
 - `openapi/`: OpenAPI 3.1 API contract.
-- `n8n/`: workflow specifications and integration notes.
+- `n8n/`: generated workflow exports (`workflows/`) and setup instructions.
 - `muse/`: operator constitution and task playbooks.
 - `claude-code/`: phased implementation prompts.
 - `compose.yaml`: local infrastructure (Podman or Docker Compose).

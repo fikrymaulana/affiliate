@@ -1,0 +1,182 @@
+{
+  "id": "aapwf00000000000",
+  "name": "WF-00 Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "Error workflow for every Affiliate Autopilot workflow (set in each workflow's settings). Records the failure in the API as an automation_failure exception, then alerts the owner on Telegram. If the API is unreachable the alert is still sent.",
+        "height": 240,
+        "width": 420
+      },
+      "id": "b73f7983-468d-4683-8e21-c60008ae653b",
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "207af792-67ac-48f4-8873-3c9aae0d3ed3",
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "name": "Describe failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { execution = {}, workflow = {} } = $input.first().json;\nconst market = (workflow.name ?? '').match(/\\((ID|US)\\)\\s*$/)?.[1];\nconst message = execution.error?.message ?? 'unknown error';\nconst runId = message.match(/Run ([0-9a-f-]{36})/)?.[1];\nreturn [{ json: {\n  workflow: workflow.name ?? 'unknown workflow',\n  title: `${workflow.name ?? 'Workflow'} failed at \"${execution.lastNodeExecuted ?? '?'}\": ${message}`.slice(0, 300),\n  severity: 'critical',\n  ...(market ? { market } : {}),\n  ...(execution.id ? { executionId: String(execution.id) } : {}),\n  ...(execution.url ? { executionUrl: execution.url } : {}),\n  ...(runId ? { runId } : {}),\n  details: { lastNode: execution.lastNodeExecuted ?? null, mode: execution.mode ?? null },\n} }];"
+      },
+      "id": "0dc18723-0a54-4c97-86f7-837c4726c194",
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "name": "Record exception",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOPILOT_API_BASE_URL }}/v1/exceptions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'wf00:' + ($json.executionId ?? $execution.id) }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "autopilot-api-key",
+          "name": "Autopilot API (automation key)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "d33aab47-9309-4edd-812e-50ff9bf1d0b0",
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "name": "Compose alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const failure = $('Describe failure').first().json;\nconst recorded = $input.first().json;\nconst lines = [\n  `⚠️ ${failure.title}`,\n  failure.executionUrl ? `Execution: ${failure.executionUrl}` : null,\n  failure.runId ? `Agent run: ${failure.runId}` : null,\n  recorded.id ? `Exception: ${recorded.id}` : 'The API could not record this failure; check that it is reachable.',\n].filter(Boolean);\nreturn [{ json: { text: lines.join('\\n').slice(0, 4000) } }];"
+      },
+      "id": "42a42225-128c-4087-8b4d-3a1da1e3f0d0",
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "name": "Alert owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "={{ $env.AUTOPILOT_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "autopilot-telegram",
+          "name": "Autopilot Telegram bot"
+        }
+      },
+      "id": "c0e2d23b-6e2b-475a-8063-61a2b1d8f5d1",
+      "position": [
+        1440,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe failure": {
+      "main": [
+        [
+          {
+            "node": "Record exception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record exception": {
+      "main": [
+        [
+          {
+            "node": "Compose alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose alert": {
+      "main": [
+        [
+          {
+            "node": "Alert owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "affiliate-autopilot"
+    },
+    {
+      "name": "error-handler"
+    }
+  ]
+}
