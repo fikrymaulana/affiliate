@@ -1,0 +1,229 @@
+# Implementation Roadmap
+
+Date: 2026-12-16
+Depends on: `docs/PROJECT-AUDIT.md` (finding IDs D-, O-, I-, W-, X-, A-, C-) and `docs/INTEGRATION-GAPS.md`.
+
+## 1. Principles for sequencing
+
+1. **No external accounts on the critical path.** Every phase finishes and is testable with mocks, owner-supplied data, and local infrastructure only.
+2. **Keep the existing phase prompts.** `claude-code/01`–`08` remain the backbone. This roadmap adds a Phase 0, folds the audit fixes into the phase where they belong, and states exit criteria.
+3. **The safety gates come before the things they gate.** Compliance and the publish-mode gate exist before any publisher adapter, even a mock one, can be called.
+4. **Vertical slice early.** By the end of Phase 4 one product can flow from import to a scored shortlist. By the end of Phase 6 it can flow all the way to a simulated publication and a reconciled analytics snapshot. That's MVP criterion #7.
+5. **The real-integration track runs in parallel and is owner-driven.** It never blocks the build. It only unlocks optional live adapters later.
+
+## 2. Phases
+
+### Phase 0: Spec reconciliation (no application code)
+Owner approved C-1 … C-8 on 2026-12-16. Container runtime: **Podman** (`podman compose`; Docker Compose also works).
+
+**Status (2026-12-16): done except one open item.**
+- [x] I-1 / I-2: `compose.yaml` moved to repo root, so `.env` loads. `podman compose config` resolves.
+- [x] I-3: Redis healthcheck authenticates via `REDISCLI_AUTH`. Container reports healthy.
+- [x] I-4: separate `n8n` database via `infra/postgres/init/`. Verified created on first start.
+- [x] I-5: n8n pinned to `2.49.9` (npm `stable` tag; image tag confirmed on Docker Hub, amd64+arm64). Images fully qualified for Podman.
+- [ ] **n8n container start not yet verified.** Docker Hub returned `toomanyrequests` for anonymous pulls. Run `podman login docker.io`, then `podman compose up -d`.
+- [x] OpenAPI 1.1.0 passes Redocly CLI 2.94.0 (recommended rules; tag-description/license/localhost warnings skipped). All 23 enums match the 004 CHECK constraints (checked mechanically).
+- [x] Migration 004 applies on top of 001–003, both to an empty DB and to a populated DB (backfill path). 21 negative constraint tests are rejected with the expected SQLSTATE. Not yet applied to the application database; the Phase 1 runner does that.
+- [x] `INTEGRATION-CONTRACTS.md`: ManualImportProvider (C-1), ContentGenerationProvider (C-2), effective publish mode (C-5), publication states incl. `awaiting_creator_action` (C-7), Muse direction (C-4).
+- [x] `ARCHITECTURE.md`: separate n8n DB (C-3), BullMQ owns publication scheduling (C-6), operator report surface (C-4).
+- [x] `database/README.md` (X-3), `n8n/README.md` (WF-04 → monitor, per-market triggers), `verification-record.md`, checklist X-7.
+- Deferred by design: W-1/W-2/W-3 (the WF-01/WF-04 JSON exports are rebuilt in Phase 7); I-6 MinIO (Phase 5); I-7 URL duplication in `.env` (Phase 1 config builds URLs from components).
+
+Original scope:
+- Fix the infrastructure so the documented quick start works:
+  - I-1 / I-2: compose path and env file
+  - I-3: Redis healthcheck
+  - I-4: separate n8n database
+  - I-5: pin the n8n version
+- Revise `openapi.yaml` to 1.1.0:
+  - O-1 endpoint coverage: at minimum jobs/runs status, accounts, niches, capabilities, scores, controls/pause, reports, exceptions
+  - O-2 idempotency on all writes, header only
+  - O-3 3.1 nullability
+  - O-4 error model
+  - O-5 / O-6 field alignment and the commission split
+- Write migration `004` (design only here; applied in Phase 2) covering D-1 … D-21.
+- Update `INTEGRATION-CONTRACTS.md`:
+  - add `ContentGenerationProvider` (C-2) and `ManualImportProvider` (C-1)
+  - add the effective publish-mode rule (C-5)
+  - add the `awaiting_creator_action` state (C-7)
+- Fix `database/README.md` (X-3).
+- Add rows to `verification-record.md` for the Muse connector reports (V-Secondary).
+
+**Exit:**
+- `podman compose up -d` brings Postgres, Redis and n8n up healthy from a fresh clone, using README commands only.
+- The OpenAPI document validates with a 3.1 validator (e.g. Redocly CLI).
+- The owner has signed off on the decisions in §4.
+
+### Phase 1: Foundation (`claude-code/01`)
+As specified, plus:
+- pnpm workspace layout from ARCHITECTURE §8.
+- A migration runner over the existing SQL files. Don't rewrite 001–003. Use one tool. I recommend `node-pg-migrate` in SQL-file mode, so the existing files run unchanged.
+- Zod schemas generated from, or hand-written and contract-tested against, OpenAPI 1.1.
+- Auth (A-3): hashed API keys per client with roles `owner`, `reviewer`, `automation` (n8n), plus a reserved `operator-agent` role that isn't issued yet.
+- The global kill switch is read at startup and on every job dequeue. It isn't functional yet, but the hook exists.
+
+**Exit:**
+- `pnpm install && pnpm lint && pnpm typecheck && pnpm test` all pass.
+- `/v1/health` checks DB and Redis.
+- Migrations 001–003 apply to an empty DB.
+- A log-redaction test proves `Authorization`, tokens and `*_SECRET*` values never appear in logs.
+
+### Phase 2: Domain & database (`claude-code/02`)
+- Apply migration 004 (audit D-series).
+- Repositories and services for every table, with a cross-market guard in the service layer *and* DB constraints.
+- Idempotency middleware backed by `idempotency_records`. Same key with a different body returns `409`.
+- Outbox relay worker (DB → BullMQ).
+- Seed: markets, niches, `scoring_models` v1 (25/20/20/15/10/10), baseline compliance policies with status `review` for anything unresearched.
+
+**Exit:**
+- Integration tests on real Postgres (Testcontainers or the compose DB) cover:
+  - CRUD and pagination
+  - each D-1 cross-market rejection
+  - each D-2 duplicate rejection
+  - idempotent replay
+
+### Phase 3: Provider adapter framework (`claude-code/03`)
+- Interfaces: Affiliate, Publishing, Analytics, Media, **ContentGeneration**.
+- Mocks are deterministic, seeded, and declare `provider="mock"`. They can be configured to return each failure class: unauthorized, unsupported, rate-limited, transient, uncertain.
+- **`ManualImportProvider`**: CSV/JSON import for products and analytics snapshots.
+  - Validated per market and currency.
+  - Each import stored as an evidence artifact.
+  - Rows that fail validation are reported, never silently dropped.
+- Capability registry writing to `provider_capabilities`. `GET /v1/capabilities` returns the stage-1 matrix from INTEGRATION-GAPS §6.
+- Token-storage abstraction (`SecretRef`) with a local encrypted-file or env implementation. No TikTok token code yet.
+- No TikTok or Muse client code.
+
+**Exit:**
+- One contract-test suite runs against every implementation of each interface. A real adapter added later must pass the same suite.
+- Production-mode guard rejects mock providers.
+
+### Phase 4: Product intelligence (`claude-code/04`)
+- Ingestion job: provider → normalizer → observation (append) → product head upsert.
+- Freshness policy per market (configurable TTL). Stale products are excluded from campaign selection.
+- Scoring v1:
+  - Each component is normalized from 0–100 or set to `unknown`.
+  - Confidence = the weight share of known components, scaled by evidence freshness.
+  - Weights are read from `scoring_models`.
+  - The rationale lists every component with its evidence refs.
+- **Expected and documented:** with manual or mock data, `demand` is usually `unknown`, so confidence will be low. That's correct behaviour, not a bug (X-5).
+- `POST /v1/agent/runs {workflow: product-discovery}` and job-status polling.
+
+**Exit:**
+- The seeded fixture produces byte-identical scores across runs.
+- Re-importing the same CSV creates no new products, only new observations if values changed.
+- Every score rationale references at least one evidence row.
+
+**Milestone M1 (first vertical slice):** import → score → ranked list per market, visible through the API.
+
+### Phase 5: Content, media & compliance (`claude-code/05`)
+- Content packages via `ContentGenerationProvider`, starting with the mock:
+  - Market-specific prompt templates (id-ID, en-US), versioned.
+  - Product text goes into prompts as delimited, untrusted data (ARCH §6).
+- Storage adapter: local FS first, then MinIO added to compose (I-6).
+- FFmpeg render worker (separate process) from storyboard + test assets → 1080×1920 H.264 MP4. `ffprobe` validation is stored in `validation_report`.
+- Compliance engine as versioned rules from `compliance_policies`. It must produce `fail` or `review` for:
+  - unsupported claims (claim without an evidence ref)
+  - missing disclosure
+  - asset rights not `owned`/`licensed`/`generated-with-rights`
+  - restricted product
+  - market/account mismatch
+  - **ID disclosure policy unresearched → `review`** (A-8)
+  - **on-screen promotional overlay for a TikTok target → `review`** (INTEGRATION-GAPS §2.2)
+- Compliance result is bound to `(content_idea, video sha256)` (D-13).
+
+**Exit:**
+- One sample video per market renders and validates.
+- A pass/fail/review test exists for every rule above.
+- Every asset row has provenance and sha256.
+
+### Phase 6: Publishing & analytics (`claude-code/06`)
+- Publication state machine (D-6), including `awaiting_creator_action` and `reconciling`.
+- **A single gate function**, `canExecute(publication)`. It returns `allow` only if all of these hold:
+  - effective mode ≠ `disabled` (C-5)
+  - global, market and account switches are on
+  - required capabilities are `available` and not `mock` in production
+  - latest compliance = `pass` for this exact video hash
+  - idempotency key is unused
+  - for `direct`: also audit status and creator-info consent recorded
+
+  Every deny reason is audited.
+- Simulated end-to-end run through `MockPublishingProvider`, including the uncertain-result path: reconcile first, never blind-retry.
+- Analytics:
+  - snapshot ingestion (mock + CSV import)
+  - `affiliate_orders` / `commission_statements` (D-4)
+  - `operating_costs` (D-5)
+  - derived-metrics view that only computes CTR/CVR/EPC over matching attribution windows with non-zero denominators
+
+**Exit:**
+- MVP criteria #6, #7, #8 and #9 are demonstrated by automated tests.
+- A test proves a direct post is blocked when each gate is individually absent.
+
+**Milestone M2 (MVP functional):** import → score → content → render → compliance → simulated publication → analytics → net contribution, for both markets, with zero external accounts.
+
+### Phase 7: n8n & operator surface (`claude-code/07`)
+- Workflows WF-01 … WF-06:
+  - Authenticated with the `automation` role.
+  - Inactive by default.
+  - Per-market triggers with market-local time zones (W-1).
+  - Idempotency keys derived from `workflow + market + scheduled date`.
+- Per C-6, n8n *triggers* BullMQ work and handles reporting and notifications. Execution timing for publications lives in BullMQ. WF-04 becomes a monitor that alerts on stuck or blocked publications.
+- Notification adapter for the channel the owner picks (Q4).
+- **Operator report surface (C-4):** read-only report pages/endpoints (daily ops, product shortlist, blocked content, capability matrix, weekly performance). Any browser can view them, including Muse's.
+- Update `muse/` playbooks to reference the real report URLs. Still no Muse integration.
+
+**Exit:**
+- Each exported workflow runs against the local API.
+- A forced failure produces an `agent_run` with an error and a notification.
+
+### Phase 8: Hardening & release (`claude-code/08`)
+As specified. Additionally:
+- A threat model that covers an LLM agent as an API client (prompt injection via product text).
+- Backup/restore drill.
+- Load tests for API and render worker separately.
+- Publishing stays `disabled`.
+
+**Milestone M3 (staging-ready, mock/manual data):** deployable, observable, safe-by-default.
+
+## 3. Parallel track R: real integrations (owner-driven, optional)
+
+Starts any time after Phase 3 exists, because adapters need the contract-test suite. Each step is gated on evidence recorded in `verification-record.md`.
+
+| Step | Prerequisite evidence | Unlocks |
+|---|---|---|
+| R1 | US creator eligibility, plus Partner Center app with creator affiliate scopes | `TikTokShopAffiliateProvider` (US): read-only product search and commission. Must pass the Phase 3 contract suite. |
+| R2 | R1 plus promotion-link scope | `affiliate.create_link` (US) |
+| R3 | Content Posting app approved with `video.upload`, plus one private test account | Draft upload (US). End state `awaiting_creator_action`. The creator adds the product link in-app. |
+| R4 | Orders scope | Real `affiliate_orders` ingestion |
+| R5 | ID: confirmed portal and scopes (Tokopedia/TTSPC) | Same as R1–R4 for ID |
+| R6 | Content Posting **audit passed**, plus explicit owner enablement | `direct` mode. Still never shoppable unless `publish.product_association` has evidence. |
+| R7 | Owner verifies the Muse custom-connector facility (INTEGRATION-GAPS §4.4) | Issue an `operator-agent` key with read-mostly scopes. Document the connector contract. |
+
+## 4. Open decisions for the owner
+
+| # | Decision | Recommendation | Blocks |
+|---|---|---|---|
+| Q1 | Real LLM provider for content generation (paid) | Defer. The mock is enough through M2. Pick before any real content is wanted. | Phase 5 real output only |
+| Q2 | Auth model | Hashed API keys per client + roles now. Human login later. | Phase 1 |
+| Q3 | Dashboard | Server-rendered read-only report pages in the API (smallest). A full `apps/web` comes later if needed. | Phase 7 |
+| Q4 | Notification channel | Whichever you already use (Telegram/Slack/email) via n8n | Phase 7 |
+| Q5 | Object storage | MinIO locally. An S3-compatible provider in prod (private bucket, `FILE_UPLOAD` to TikTok). | Phase 5 |
+| Q6 | Monthly budget ceiling per market | Needed before any paid provider is enabled | Q1, Phase 6 costs |
+| Q7 | Location of audit docs | `docs/`, alongside the existing specs (done) | — |
+
+Plus approval of C-1 … C-8 (PROJECT-AUDIT §7).
+
+## 5. Rough size (single developer + Claude Code)
+
+| Phase | Relative size |
+|---|---|
+| 0 | S |
+| 1 | S |
+| 2 | M |
+| 3 | M |
+| 4 | M |
+| 5 | L (rendering + compliance rules) |
+| 6 | L (state machine + gate + analytics model) |
+| 7 | M |
+| 8 | M |
+
+These are relative sizes, not dates. Track R depends entirely on platform approval timelines, which we don't control.

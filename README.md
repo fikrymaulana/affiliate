@@ -15,24 +15,31 @@ Implementation package for a Muse-operated, multi-market TikTok Shop affiliate b
 3. Review `docs/ASSUMPTIONS-AND-BOUNDARIES.md`.
 4. Apply SQL migrations in `database/migrations/`.
 5. Use `openapi/openapi.yaml` as the API contract.
-6. Start local infrastructure with `docker compose up -d`.
+6. Start local infrastructure with `podman compose up -d` (or `docker compose up -d`) from the repository root.
 7. Import/implement the workflows described in `n8n/`.
 8. Give Claude Code the prompts in `claude-code/` in numerical order.
 9. Configure Muse using `muse/` only after account and connector capabilities are verified.
 
 ## Local development
 
+Requires Podman with a compose provider (`podman compose` delegates to `docker-compose` or `podman-compose`). Docker Compose works the same way.
+
 ```bash
-cp .env.example .env
-docker compose up -d
+cp .env.example .env          # then replace every replace-with-… value
+podman compose up -d          # run from the repository root so .env is loaded
+podman compose ps             # postgres and redis should report (healthy)
 ```
 
-Infrastructure endpoints:
-- PostgreSQL: `localhost:5432`
+Infrastructure endpoints (bound to 127.0.0.1 only):
+- PostgreSQL: `localhost:5432`. The application database is `POSTGRES_DB`; n8n uses a separate `n8n` database, created on first start by `infra/postgres/init/`.
 - Redis: `localhost:6379`
 - n8n: `http://localhost:5678`
 
-This compose file starts infrastructure only. Application containers are added by the implementation phases after their source code exists.
+`compose.yaml` starts infrastructure only. Application containers are added by the implementation phases after their source code exists.
+
+The init scripts in `infra/postgres/init/` run only when the Postgres volume is first created. If you started the stack before they existed, recreate the volume (`podman compose down -v`; this deletes local data) or run `CREATE DATABASE n8n;` manually.
+
+Image pulls from Docker Hub are rate-limited for anonymous clients. If a pull fails with `toomanyrequests`, run `podman login docker.io` or retry later.
 
 ## Non-negotiable engineering rules
 
@@ -54,5 +61,6 @@ This compose file starts infrastructure only. Application containers are added b
 - `n8n/`: workflow specifications and integration notes.
 - `muse/`: operator constitution and task playbooks.
 - `claude-code/`: phased implementation prompts.
-- `infra/`: Docker Compose and environment template.
+- `compose.yaml`: local infrastructure (Podman or Docker Compose).
+- `infra/`: container support files (Postgres init scripts).
 - `checklists/`: testing, release and deployment gates.

@@ -1,8 +1,22 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.0.0
-  description: Internal API contract for the Affiliate Autopilot application.
+  version: 1.1.0
+  description: |
+    Internal API contract for the Affiliate Autopilot application.
+
+    Conventions (1.1.0):
+    - Every write (POST/PUT/PATCH) requires an `Idempotency-Key` header. Replaying a key with an
+      identical body returns the original response; a different body returns `409`.
+    - Lists return `{ items, nextCursor }`; pass `cursor` to fetch the next page.
+    - Monetary amounts are decimal strings (e.g. `"125000.00"`) and are always accompanied by a
+      `currency` on the same object, which must equal the market's currency.
+    - Commission rates are fractions between 0 and 1 (`0.15` = 15%).
+    - Editable resources carry `version`; PATCH requests must send the version they read and
+      receive `409` if it changed.
+    - `x-roles` lists the API-client roles allowed to call an operation. `operator_agent` is reserved
+      for a future, separately verified Muse connector and is read-only.
+    - Enumerations mirror the CHECK constraints in `database/migrations/004_schema_reconciliation.sql`.
 servers:
   - url: http://localhost:3000/v1
 security:
@@ -10,124 +24,626 @@ security:
 tags:
   - name: Health
   - name: Markets
+  - name: Accounts
+  - name: Niches
+  - name: Capabilities
+  - name: Controls
+  - name: Imports
   - name: Products
+  - name: Scoring
   - name: Campaigns
   - name: Content
+  - name: Videos
+  - name: AffiliateLinks
   - name: Publications
   - name: Analytics
+  - name: Costs
   - name: Agent
+  - name: Jobs
+  - name: Reports
+  - name: Exceptions
+  - name: Audit
+
 paths:
   /health:
     get:
       tags: [Health]
+      operationId: getHealth
       security: []
-      summary: Health check
+      summary: Health check (database and queue connectivity)
       responses:
         "200":
           description: Service healthy
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/Health"
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: A dependency is unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  # ------------------------------------------------------------------ Markets
   /markets:
     get:
       tags: [Markets]
+      operationId: listMarkets
+      x-roles: [owner, reviewer, automation, operator_agent]
       summary: List configured markets
       responses:
         "200":
           description: Markets
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Market" }
-  /products:
-    get:
-      tags: [Products]
-      summary: Search products
-      parameters:
-        - in: query
-          name: market
-          schema: { type: string, enum: [ID, US] }
-        - in: query
-          name: nicheId
-          schema: { type: string, format: uuid }
-        - in: query
-          name: status
-          schema: { type: string }
-        - in: query
-          name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
-        - in: query
-          name: cursor
-          schema: { type: string }
-      responses:
-        "200":
-          description: Product page
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ProductPage" }
-    post:
-      tags: [Products]
-      summary: Ingest or create a product observation
+              schema: { $ref: "#/components/schemas/MarketPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /markets/{marketCode}:
+    parameters:
+      - $ref: "#/components/parameters/MarketCodePath"
+    patch:
+      tags: [Markets]
+      operationId: updateMarket
+      x-roles: [owner]
+      summary: Activate/deactivate a market or change its default timezone (audited)
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ProductInput" }
+            schema: { $ref: "#/components/schemas/MarketUpdate" }
+      responses:
+        "200":
+          description: Updated market
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Market" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Accounts
+  /accounts:
+    get:
+      tags: [Accounts]
+      operationId: listAccounts
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List creator accounts
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Accounts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Accounts]
+      operationId: createAccount
+      x-roles: [owner]
+      summary: Register a creator account (no platform connection is made; audited)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountInput" }
       responses:
         "201":
-          description: Product created
+          description: Created account (publishingMode is always `disabled`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /accounts/{accountId}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      tags: [Accounts]
+      operationId: getAccount
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get a creator account
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Accounts]
+      operationId: updateAccount
+      x-roles: [owner]
+      summary: Update display name or timezone (audited)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountUpdate" }
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /accounts/{accountId}/publishing-mode:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    put:
+      tags: [Accounts]
+      operationId: setAccountPublishingMode
+      x-roles: [owner]
+      summary: Change an account's publishing mode (high-impact; audited)
+      description: |
+        Setting `draft` or `direct` only records the owner's intent. Execution still requires the
+        effective mode (most restrictive of PUBLISH_MODE, control switches, this setting and verified
+        provider capability) to allow it. `direct` is rejected unless `confirmDirect` is true.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishingModeChange" }
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Niches
+  /niches:
+    get:
+      tags: [Niches]
+      operationId: listNiches
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List niches
+      parameters:
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/NicheStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Niches
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NichePage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Niches]
+      operationId: createNiche
+      x-roles: [owner, reviewer]
+      summary: Propose a niche (rationale required)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NicheInput" }
+      responses:
+        "201":
+          description: Created niche
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Niche" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /niches/{nicheId}:
+    parameters:
+      - $ref: "#/components/parameters/NicheId"
+    patch:
+      tags: [Niches]
+      operationId: updateNiche
+      x-roles: [owner, reviewer]
+      summary: Update niche status, policy risk or notes
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NicheUpdate" }
+      responses:
+        "200":
+          description: Updated niche
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Niche" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Capabilities
+  /capabilities:
+    get:
+      tags: [Capabilities]
+      operationId: listCapabilities
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Provider capability matrix
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: accountId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: provider
+          schema: { type: string }
+      responses:
+        "200":
+          description: Capabilities
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CapabilityPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ------------------------------------------------------------------ Controls
+  /controls:
+    get:
+      tags: [Controls]
+      operationId: listControls
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Global, market and account switches (kill switch)
+      responses:
+        "200":
+          description: Control switches
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ControlSwitchPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [Controls]
+      operationId: setControl
+      x-roles: [owner]
+      summary: Pause/resume jobs or publishing at global, market or account scope (audited)
+      description: Takes effect for every job dequeued after the change. In-flight provider calls are reconciled, not aborted.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ControlSwitchInput" }
+      responses:
+        "200":
+          description: Updated switch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ControlSwitch" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Imports (C-1)
+  /imports:
+    get:
+      tags: [Imports]
+      operationId: listImports
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List owner-supplied import batches
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: kind
+          schema: { $ref: "#/components/schemas/ImportKind" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Import batches
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportBatchPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Imports]
+      operationId: createImport
+      x-roles: [owner]
+      summary: Import owner-provided data (CSV or JSON rows) for one market
+      description: |
+        Rows are validated against the market (currency, locale) and stored with the uploaded file as
+        evidence. Invalid rows are reported in `report.rejected`, never silently dropped. Uploading a
+        file with the same SHA-256 for the same market and kind returns the existing batch.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - in: query
+          name: market
+          required: true
+          schema: { $ref: "#/components/schemas/MarketCode" }
+        - in: query
+          name: kind
+          required: true
+          schema: { $ref: "#/components/schemas/ImportKind" }
+        - in: query
+          name: sourceName
+          required: true
+          description: Original file name or export description, kept as evidence.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items: { type: object }
+      responses:
+        "201":
+          description: Batch processed (see accepted/rejected counts)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportBatch" }
+        "200":
+          description: Identical file already imported; existing batch returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportBatch" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /imports/{importId}:
+    get:
+      tags: [Imports]
+      operationId: getImport
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get an import batch and its validation report
+      parameters:
+        - in: path
+          name: importId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Import batch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportBatch" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Products
+  /products:
+    get:
+      tags: [Products]
+      operationId: listProducts
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Search products
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: nicheId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: lifecycleStatus
+          schema: { $ref: "#/components/schemas/ProductLifecycleStatus" }
+        - in: query
+          name: fresh
+          description: When true, only products whose latest evidence is within the market freshness window.
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Product page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Products]
+      operationId: createProductObservation
+      x-roles: [owner, reviewer]
+      summary: Record a single product observation (creates the product if new)
+      description: |
+        The product head is keyed by (market, provider, externalProductId). Each call appends an
+        observation; it never overwrites history.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductObservationInput" }
+      responses:
+        "201":
+          description: Observation recorded
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Product" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /products/{productId}:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
     get:
       tags: [Products]
-      summary: Get product and latest evidence
-      parameters:
-        - $ref: "#/components/parameters/ProductId"
+      operationId: getProduct
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get product with its latest observation and latest score
       responses:
         "200":
           description: Product
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Product" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /products/{productId}/score:
-    post:
+  /products/{productId}/observations:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    get:
       tags: [Products]
-      summary: Score a product using configured scoring model
+      operationId: listProductObservations
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Observation history (newest first)
       parameters:
-        - $ref: "#/components/parameters/ProductId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
-        "202":
-          description: Scoring job accepted
+        "200":
+          description: Observations
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/JobAccepted" }
-  /campaigns:
+              schema: { $ref: "#/components/schemas/ProductObservationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /products/{productId}/score:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    post:
+      tags: [Products]
+      operationId: scoreProduct
+      x-roles: [owner, reviewer, automation]
+      summary: Score a product with the active (or given) scoring model
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                modelVersion: { type: string }
+                campaignId: { type: string, format: uuid }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /products/{productId}/scores:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
     get:
-      tags: [Campaigns]
-      summary: List campaigns
+      tags: [Products]
+      operationId: listProductScores
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Score history for a product
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Scores
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductScorePage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Scoring
+  /scores:
+    get:
+      tags: [Scoring]
+      operationId: rankScores
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Ranked latest score per product for a market
       parameters:
         - in: query
           name: market
-          schema: { type: string, enum: [ID, US] }
+          required: true
+          schema: { $ref: "#/components/schemas/MarketCode" }
+        - in: query
+          name: modelVersion
+          schema: { type: string }
+        - in: query
+          name: campaignId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: minConfidence
+          schema: { type: number, minimum: 0, maximum: 100 }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Ranked scores (highest total first)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductScorePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /scoring-models:
+    get:
+      tags: [Scoring]
+      operationId: listScoringModels
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Scoring model versions and weights
+      responses:
+        "200":
+          description: Scoring models
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScoringModelPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ------------------------------------------------------------------ Campaigns
+  /campaigns:
+    get:
+      tags: [Campaigns]
+      operationId: listCampaigns
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List campaigns
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/CampaignStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: Campaigns
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Campaign" }
+              schema: { $ref: "#/components/schemas/CampaignPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Campaigns]
-      summary: Create campaign
+      operationId: createCampaign
+      x-roles: [owner, reviewer, automation]
+      summary: Create a draft campaign
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -139,43 +655,140 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Campaign" }
-  /campaigns/{campaignId}/plan:
-    post:
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /campaigns/{campaignId}:
+    parameters:
+      - $ref: "#/components/parameters/CampaignId"
+    get:
       tags: [Campaigns]
-      summary: Generate campaign plan
-      parameters:
-        - in: path
-          name: campaignId
-          required: true
-          schema: { type: string, format: uuid }
+      operationId: getCampaign
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get campaign
       responses:
-        "202":
-          description: Planning job accepted
+        "200":
+          description: Campaign
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/JobAccepted" }
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Campaigns]
+      operationId: updateCampaign
+      x-roles: [owner, reviewer]
+      summary: Update campaign fields or status
+      description: Activation fails with `409` when the campaign has no selected, eligible products.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignUpdate" }
+      responses:
+        "200":
+          description: Updated campaign
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /campaigns/{campaignId}/plan:
+    parameters:
+      - $ref: "#/components/parameters/CampaignId"
+    post:
+      tags: [Campaigns]
+      operationId: planCampaign
+      x-roles: [owner, reviewer, automation]
+      summary: Generate a proposed product selection and schedule
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /campaigns/{campaignId}/products:
+    parameters:
+      - $ref: "#/components/parameters/CampaignId"
+    get:
+      tags: [Campaigns]
+      operationId: listCampaignProducts
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Products proposed or selected for a campaign
+      responses:
+        "200":
+          description: Campaign products
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CampaignProductPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Campaigns]
+      operationId: upsertCampaignProduct
+      x-roles: [owner, reviewer]
+      summary: Propose, select, exclude or retire a product (same market only)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignProductInput" }
+      responses:
+        "200":
+          description: Campaign product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CampaignProduct" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Content
   /content:
     get:
       tags: [Content]
-      summary: List content ideas
+      operationId: listContent
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List content packages
       parameters:
-        - in: query
-          name: market
-          schema: { type: string, enum: [ID, US] }
+        - $ref: "#/components/parameters/MarketQuery"
         - in: query
           name: campaignId
           schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/ContentStatus" }
+        - in: query
+          name: complianceStatus
+          schema: { $ref: "#/components/schemas/ComplianceResult" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: Content items
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/ContentIdea" }
+              schema: { $ref: "#/components/schemas/ContentPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Content]
-      summary: Create content idea
+      operationId: createContent
+      x-roles: [owner, reviewer, automation]
+      summary: Create a content package (draft)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -186,59 +799,227 @@ paths:
           description: Created
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ContentIdea" }
+              schema: { $ref: "#/components/schemas/ContentPackage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /content/{contentId}:
+    parameters:
+      - $ref: "#/components/parameters/ContentId"
+    get:
+      tags: [Content]
+      operationId: getContent
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get a content package
+      responses:
+        "200":
+          description: Content package
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentPackage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Content]
+      operationId: updateContent
+      x-roles: [owner, reviewer]
+      summary: Edit, approve or reject a content package
+      description: Any edit to script, captions, claims or on-screen text resets compliance to `pending`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContentUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentPackage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /content/{contentId}/render:
+    parameters:
+      - $ref: "#/components/parameters/ContentId"
     post:
       tags: [Content]
-      summary: Queue video render
+      operationId: renderContent
+      x-roles: [owner, reviewer, automation]
+      summary: Queue a video render
       parameters:
-        - in: path
-          name: contentId
-          required: true
-          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
-        "202":
-          description: Render queued
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/JobAccepted" }
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /content/{contentId}/compliance:
+    parameters:
+      - $ref: "#/components/parameters/ContentId"
     post:
       tags: [Content]
-      summary: Run compliance checks
+      operationId: checkContentCompliance
+      x-roles: [owner, reviewer, automation]
+      summary: Queue compliance checks for the package and (optionally) a rendered video
       parameters:
-        - in: path
-          name: contentId
-          required: true
-          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                videoId: { type: string, format: uuid }
       responses:
-        "202":
-          description: Check queued
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    get:
+      tags: [Content]
+      operationId: listComplianceChecks
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Compliance check history (newest first)
+      responses:
+        "200":
+          description: Compliance checks
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/JobAccepted" }
+              schema: { $ref: "#/components/schemas/ComplianceCheckPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Videos
+  /videos:
+    get:
+      tags: [Videos]
+      operationId: listVideos
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List rendered videos
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: contentId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: renderStatus
+          schema: { $ref: "#/components/schemas/RenderStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Videos
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /videos/{videoId}:
+    get:
+      tags: [Videos]
+      operationId: getVideo
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get video metadata, validation report and provenance
+      parameters:
+        - $ref: "#/components/parameters/VideoId"
+      responses:
+        "200":
+          description: Video
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Video" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Affiliate links
+  /affiliate-links:
+    get:
+      tags: [AffiliateLinks]
+      operationId: listAffiliateLinks
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List affiliate links
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: accountId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: productId
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Affiliate links
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AffiliateLinkPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [AffiliateLinks]
+      operationId: registerAffiliateLink
+      x-roles: [owner]
+      summary: Register a link the owner obtained through an official interface
+      description: The product and account must belong to the same market. No link is generated by this call.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AffiliateLinkInput" }
+      responses:
+        "201":
+          description: Registered link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AffiliateLink" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Publications
   /publications:
     get:
       tags: [Publications]
+      operationId: listPublications
+      x-roles: [owner, reviewer, automation, operator_agent]
       summary: List scheduled and completed publications
       parameters:
+        - $ref: "#/components/parameters/MarketQuery"
         - in: query
-          name: market
-          schema: { type: string, enum: [ID, US] }
+          name: accountId
+          schema: { type: string, format: uuid }
         - in: query
           name: status
-          schema: { type: string }
+          schema: { $ref: "#/components/schemas/PublicationStatus" }
+        - in: query
+          name: dueBefore
+          description: Only publications with scheduledAt at or before this instant.
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: Publications
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Publication" }
+              schema: { $ref: "#/components/schemas/PublicationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Publications]
-      summary: Schedule a publication
+      operationId: schedulePublication
+      x-roles: [owner, reviewer, automation]
+      summary: Schedule a publication (the Idempotency-Key header becomes the publication key)
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -252,238 +1033,1600 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Publication" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /publications/{publicationId}:
+    get:
+      tags: [Publications]
+      operationId: getPublication
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get publication including last gate evaluation
+      parameters:
+        - $ref: "#/components/parameters/PublicationId"
+      responses:
+        "200":
+          description: Publication
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Publication" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /publications/{publicationId}/execute:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
     post:
       tags: [Publications]
-      summary: Request publication execution (provider gates are enforced)
+      operationId: executePublication
+      x-roles: [owner, automation]
+      summary: Request execution; every publishing gate is evaluated server-side
       parameters:
-        - in: path
-          name: publicationId
-          required: true
-          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
       responses:
-        "202":
-          description: Execution queued
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/JobAccepted" }
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
-          description: Publishing mode or provider capability blocks execution
+          description: One or more gates deny execution (mode, switches, capability, compliance, consent)
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /analytics/snapshots:
+              schema: { $ref: "#/components/schemas/GateDenied" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /publications/{publicationId}/reconcile:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
     post:
-      tags: [Analytics]
-      summary: Ingest analytics snapshot
+      tags: [Publications]
+      operationId: reconcilePublication
+      x-roles: [owner, automation]
+      summary: Query the provider for the true state of an uncertain publication
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /publications/{publicationId}/creator-action:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
+    post:
+      tags: [Publications]
+      operationId: confirmCreatorAction
+      x-roles: [owner]
+      summary: Owner confirms the in-app steps for a draft upload were completed
+      description: |
+        Draft uploads end in `awaiting_creator_action`. The creator finishes the post in the TikTok app
+        (including any product link, which posting APIs are not shown to support). This call records
+        what the owner did; `productLinkStatus` stays `attached_by_creator` until a provider confirms it.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/AnalyticsInput" }
+            schema: { $ref: "#/components/schemas/CreatorActionInput" }
+      responses:
+        "200":
+          description: Updated publication
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Publication" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /publications/{publicationId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
+    post:
+      tags: [Publications]
+      operationId: cancelPublication
+      x-roles: [owner, reviewer]
+      summary: Cancel a publication that has not been submitted
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Publication" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Analytics
+  /analytics/snapshots:
+    get:
+      tags: [Analytics]
+      operationId: listAnalyticsSnapshots
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Raw immutable metric snapshots
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: publicationId
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Snapshots
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalyticsSnapshotPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Analytics]
+      operationId: ingestAnalyticsSnapshot
+      x-roles: [owner, automation]
+      summary: Ingest one analytics snapshot
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnalyticsSnapshotInput" }
       responses:
         "201":
           description: Snapshot recorded
           content:
             application/json:
-              schema: { type: object, properties: { id: { type: string, format: uuid } } }
+              schema: { $ref: "#/components/schemas/AnalyticsSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /analytics/summary:
+    get:
+      tags: [Analytics]
+      operationId: getAnalyticsSummary
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Derived metrics grouped by a dimension, per attribution window
+      description: |
+        Rows are never merged across attribution windows. CTR, CVR and EPC are `null` when their
+        denominator is zero or unavailable. Net contribution is `null` when any cost in the period lacks
+        an amount in the market currency.
+      parameters:
+        - in: query
+          name: market
+          required: true
+          schema: { $ref: "#/components/schemas/MarketCode" }
+        - in: query
+          name: from
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: groupBy
+          required: true
+          schema: { type: string, enum: [niche, product, angle, account, campaign] }
+      responses:
+        "200":
+          description: Summary rows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalyticsSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /analytics/orders:
+    get:
+      tags: [Analytics]
+      operationId: listAffiliateOrders
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Affiliate order observations
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: accountId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: orderStatus
+          schema: { $ref: "#/components/schemas/OrderStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Orders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AffiliateOrderPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ------------------------------------------------------------------ Costs
+  /costs:
+    get:
+      tags: [Costs]
+      operationId: listCosts
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Operating costs
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: from
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Costs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperatingCostPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Costs]
+      operationId: recordCost
+      x-roles: [owner, automation]
+      summary: Record an operating cost
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperatingCostInput" }
+      responses:
+        "201":
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperatingCost" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------------ Agent runs & jobs
   /agent/runs:
     get:
       tags: [Agent]
-      summary: List agent workflow runs
+      operationId: listAgentRuns
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List workflow runs
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: workflow
+          schema: { $ref: "#/components/schemas/WorkflowName" }
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/RunStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: Runs
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/AgentRun" }
+              schema: { $ref: "#/components/schemas/AgentRunPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Agent]
-      summary: Start an internal workflow run
+      operationId: startAgentRun
+      x-roles: [owner, automation]
+      summary: Start an internal workflow run for one market
+      description: Rejected with `403` when the global or market jobs switch is off.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentRunInput" }
+      responses:
+        "202":
+          description: Run queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentRun" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /agent/runs/{runId}:
+    get:
+      tags: [Agent]
+      operationId: getAgentRun
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get a run with its actions
+      parameters:
+        - in: path
+          name: runId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentRunDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /jobs/{jobId}:
+    get:
+      tags: [Jobs]
+      operationId: getJob
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Status of an asynchronous job returned by a 202 response
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Job status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Reports (operator surface, C-4)
+  /reports:
+    get:
+      tags: [Reports]
+      operationId: listReports
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List generated reports
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: type
+          schema: { $ref: "#/components/schemas/ReportType" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Reports
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Reports]
+      operationId: generateReport
+      x-roles: [owner, automation]
+      summary: Generate a report
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportInput" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /reports/{reportId}:
+    get:
+      tags: [Reports]
+      operationId: getReport
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get a report
+      parameters:
+        - in: path
+          name: reportId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Exceptions
+  /exceptions:
+    get:
+      tags: [Exceptions]
+      operationId: listExceptions
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Operational exceptions needing attention
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/ExceptionStatus" }
+        - in: query
+          name: severity
+          schema: { $ref: "#/components/schemas/Severity" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Exceptions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExceptionPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /exceptions/{exceptionId}:
+    patch:
+      tags: [Exceptions]
+      operationId: updateException
+      x-roles: [owner, reviewer]
+      summary: Acknowledge or resolve an exception
+      parameters:
+        - in: path
+          name: exceptionId
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [workflow]
+              required: [status]
               properties:
-                workflow: { type: string }
-                market: { type: string, enum: [ID, US] }
-                input: { type: object }
+                status: { type: string, enum: [acknowledged, resolved] }
+                note: { type: string }
       responses:
-        "202":
-          description: Run queued
+        "200":
+          description: Updated
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/JobAccepted" }
+              schema: { $ref: "#/components/schemas/OperationalException" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------------ Audit
+  /audit-logs:
+    get:
+      tags: [Audit]
+      operationId: listAuditLogs
+      x-roles: [owner, reviewer]
+      summary: Audit trail of sensitive actions
+      parameters:
+        - in: query
+          name: resourceType
+          schema: { type: string }
+        - in: query
+          name: resourceId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: since
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Audit entries (newest first)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLogPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
+      description: Per-client API key issued by the owner. Keys are stored hashed; each key has one role.
+
   parameters:
-    ProductId:
-      in: path
-      name: productId
-      required: true
-      schema: { type: string, format: uuid }
     IdempotencyKey:
       in: header
       name: Idempotency-Key
       required: true
       schema: { type: string, minLength: 8, maxLength: 255 }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string }
+    MarketQuery:
+      in: query
+      name: market
+      schema: { $ref: "#/components/schemas/MarketCode" }
+    MarketCodePath:
+      in: path
+      name: marketCode
+      required: true
+      schema: { $ref: "#/components/schemas/MarketCode" }
+    AccountId:
+      in: path
+      name: accountId
+      required: true
+      schema: { type: string, format: uuid }
+    NicheId:
+      in: path
+      name: nicheId
+      required: true
+      schema: { type: string, format: uuid }
+    ProductId:
+      in: path
+      name: productId
+      required: true
+      schema: { type: string, format: uuid }
+    CampaignId:
+      in: path
+      name: campaignId
+      required: true
+      schema: { type: string, format: uuid }
+    ContentId:
+      in: path
+      name: contentId
+      required: true
+      schema: { type: string, format: uuid }
+    VideoId:
+      in: path
+      name: videoId
+      required: true
+      schema: { type: string, format: uuid }
+    PublicationId:
+      in: path
+      name: publicationId
+      required: true
+      schema: { type: string, format: uuid }
+
   responses:
+    JobAccepted:
+      description: Job accepted; poll `GET /jobs/{jobId}`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/JobAccepted" }
+    BadRequest:
+      description: Request failed validation
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Role not permitted, or a control switch / policy blocks the action
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     NotFound:
       description: Resource not found
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Conflict:
-      description: Idempotency or state conflict
+      description: Idempotency-key reuse with a different body, stale version, or invalid state transition
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+
   schemas:
+    # ---------------- primitives & enums
+    MarketCode: { type: string, enum: [ID, US] }
+    CurrencyCode: { type: string, pattern: "^[A-Z]{3}$" }
+    Decimal:
+      type: string
+      pattern: "^\\d+(\\.\\d{1,2})?$"
+      description: Non-negative decimal amount with up to two fraction digits.
+    Rate: { type: number, minimum: 0, maximum: 1 }
+    ScoreValue: { type: number, minimum: 0, maximum: 100 }
+    NullableScore: { type: [number, "null"], minimum: 0, maximum: 100 }
+    NextCursor: { type: [string, "null"] }
+    PublishMode: { type: string, enum: [disabled, draft, direct] }
+    AuthorizationStatus: { type: string, enum: [not_connected, pending, authorized, expired, revoked, error] }
+    CapabilityStatus: { type: string, enum: [available, requires_authorization, requires_approval, not_supported, unknown] }
+    NicheStatus: { type: string, enum: [active, paused, archived] }
+    PolicyRisk: { type: string, enum: [normal, elevated, restricted] }
+    ImportKind: { type: string, enum: [products, analytics, orders, commission_statements, costs] }
+    Availability: { type: string, enum: [unknown, available, limited, unavailable, discontinued] }
+    EligibilityStatus: { type: string, enum: [unknown, eligible, ineligible, restricted] }
+    ProductLifecycleStatus: { type: string, enum: [discovered, candidate, shortlisted, selected, paused, rejected, archived] }
+    CampaignStatus: { type: string, enum: [draft, active, paused, completed, cancelled] }
+    CampaignProductStatus: { type: string, enum: [proposed, selected, excluded, retired] }
+    ContentAngle:
+      type: string
+      enum: [problem, before_after, gift, hack, review, other]
+      description: "`review` means review of product facts, never a claimed first-person test."
+    ContentStatus: { type: string, enum: [draft, approved, in_production, ready, rejected, archived] }
+    ComplianceResult: { type: string, enum: [pending, pass, fail, review] }
+    RenderStatus: { type: string, enum: [pending, rendering, rendered, failed] }
+    LinkStatus: { type: string, enum: [active, expired, revoked] }
+    PublicationStatus:
+      type: string
+      enum: [queued, validating, ready, blocked, submitting, processing, awaiting_creator_action, published, failed, reconciling, cancelled]
+    ProductLinkStatus:
+      type: string
+      enum: [unknown, not_attached, attached_by_creator, verified]
+      description: Only `verified` (provider-confirmed) may be reported as a shoppable post.
+    OrderStatus: { type: string, enum: [pending, completed, cancelled, refunded, unknown] }
+    CostCategory: { type: string, enum: [content_generation, media_generation, rendering, storage, samples, software, other] }
+    WorkflowName:
+      type: string
+      enum: [product-discovery, product-scoring, campaign-planning, content-production, publication-monitor, analytics-ingestion, optimization-report]
+    RunStatus: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+    ReportType: { type: string, enum: [daily_discovery, daily_operations, weekly_campaign, weekly_optimization, custom] }
+    Severity: { type: string, enum: [info, warning, critical] }
+    ExceptionStatus: { type: string, enum: [open, acknowledged, resolved] }
+
+    # ---------------- errors & jobs
+    Error:
+      type: object
+      required: [code, message, correlationId, retryable]
+      properties:
+        code: { type: string, examples: [VALIDATION_FAILED, SCOPE_NOT_APPROVED, IDEMPOTENCY_CONFLICT] }
+        message: { type: string }
+        correlationId: { type: string }
+        retryable: { type: boolean }
+        provider: { type: string }
+        actionRequired: { type: string }
+        details: { type: object }
+    GateDenied:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - type: object
+          required: [reasons]
+          properties:
+            effectiveMode: { $ref: "#/components/schemas/PublishMode" }
+            reasons:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [gate, detail]
+                properties:
+                  gate:
+                    type: string
+                    enum: [publish_mode, control_switch, account_authorization, capability, compliance, creator_consent, app_audit, rate_limit, idempotency, mock_provider_in_production]
+                  detail: { type: string }
+    JobAccepted:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+        runId: { type: string, format: uuid }
+    Job:
+      type: object
+      required: [jobId, status, createdAt]
+      properties:
+        jobId: { type: string }
+        queue: { type: string }
+        status: { type: string, enum: [queued, active, completed, failed, dead_lettered] }
+        attempts: { type: integer, minimum: 0 }
+        runId: { type: [string, "null"], format: uuid }
+        result: { type: [object, "null"] }
+        error: { oneOf: [{ $ref: "#/components/schemas/Error" }, { type: "null" }] }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+
     Health:
       type: object
-      properties:
-        status: { type: string, enum: [ok] }
-        timestamp: { type: string, format: date-time }
       required: [status, timestamp]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        timestamp: { type: string, format: date-time }
+        checks:
+          type: object
+          properties:
+            database: { type: string, enum: [ok, down] }
+            redis: { type: string, enum: [ok, down] }
+
+    # ---------------- markets & accounts
     Market:
       type: object
+      required: [id, code, name, currency, locale, timezone, isActive]
       properties:
         id: { type: string, format: uuid }
-        code: { type: string, enum: [ID, US] }
+        code: { $ref: "#/components/schemas/MarketCode" }
         name: { type: string }
-        currency: { type: string }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
         locale: { type: string }
-        timezone: { type: string }
-      required: [id, code, currency, locale, timezone]
-    ProductInput:
+        timezone: { type: string, description: Market default only; accounts carry their own timezone. }
+        isActive: { type: boolean }
+    MarketUpdate:
       type: object
-      required: [market, provider, title, currency, sourceUrl]
+      minProperties: 1
       properties:
-        market: { type: string, enum: [ID, US] }
-        nicheId: { type: string, format: uuid }
+        isActive: { type: boolean }
+        timezone: { type: string }
+    MarketPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Market" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    AccountInput:
+      type: object
+      required: [market, timezone]
+      properties:
+        market: { $ref: "#/components/schemas/MarketCode" }
+        platform: { type: string, default: tiktok }
+        displayName: { type: string }
+        accountType: { type: string }
+        timezone: { type: string, description: IANA zone; required because one US timezone is never assumed. }
+    AccountUpdate:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+        displayName: { type: string }
+        timezone: { type: string }
+    Account:
+      type: object
+      required: [id, market, platform, timezone, authorizationStatus, publishingMode, version]
+      properties:
+        id: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        platform: { type: string }
+        externalAccountId: { type: [string, "null"] }
+        displayName: { type: [string, "null"] }
+        accountType: { type: [string, "null"] }
+        timezone: { type: string }
+        authorizationStatus: { $ref: "#/components/schemas/AuthorizationStatus" }
+        publishingMode: { $ref: "#/components/schemas/PublishMode" }
+        lastVerifiedAt: { type: [string, "null"], format: date-time }
+        version: { type: integer }
+    AccountPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Account" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    PublishingModeChange:
+      type: object
+      required: [mode, reason, version]
+      properties:
+        mode: { $ref: "#/components/schemas/PublishMode" }
+        reason: { type: string, minLength: 3 }
+        confirmDirect: { type: boolean, default: false }
+        version: { type: integer, minimum: 1 }
+
+    # ---------------- niches, capabilities, controls
+    NicheInput:
+      type: object
+      required: [name, rationale]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string }
+        rationale: { type: string, minLength: 1 }
+        policyRisk: { $ref: "#/components/schemas/PolicyRisk" }
+        policyNotes: { type: string }
+    NicheUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        status: { $ref: "#/components/schemas/NicheStatus" }
+        policyRisk: { $ref: "#/components/schemas/PolicyRisk" }
+        policyNotes: { type: string }
+        description: { type: string }
+    Niche:
+      type: object
+      required: [id, name, policyRisk, status, proposedBy]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        rationale: { type: [string, "null"] }
+        policyRisk: { $ref: "#/components/schemas/PolicyRisk" }
+        policyNotes: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/NicheStatus" }
+        proposedBy: { type: string }
+    NichePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Niche" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    Capability:
+      type: object
+      required: [provider, capability, status, checkedAt, isMock]
+      properties:
         provider: { type: string }
-        externalProductId: { type: string }
+        capability: { type: string, examples: [affiliate.product_search, publish.draft_upload, publish.product_association] }
+        status: { $ref: "#/components/schemas/CapabilityStatus" }
+        market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
+        accountId: { type: [string, "null"], format: uuid }
+        evidenceUrl: { type: [string, "null"] }
+        notes: { type: [string, "null"] }
+        checkedAt: { type: string, format: date-time }
+        isMock: { type: boolean, description: True for mock providers; never satisfies a production gate. }
+    CapabilityPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Capability" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    ControlSwitchInput:
+      type: object
+      required: [scope, reason]
+      properties:
+        scope: { type: string, enum: [global, market, account] }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        accountId: { type: string, format: uuid }
+        jobsEnabled: { type: boolean }
+        publishingEnabled: { type: boolean }
+        reason: { type: string, minLength: 3 }
+        version: { type: integer, minimum: 1, description: Required when updating an existing switch. }
+    ControlSwitch:
+      type: object
+      required: [id, scope, jobsEnabled, publishingEnabled, version, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [global, market, account] }
+        market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
+        accountId: { type: [string, "null"], format: uuid }
+        jobsEnabled: { type: boolean }
+        publishingEnabled: { type: boolean }
+        reason: { type: [string, "null"] }
+        updatedBy: { type: [string, "null"] }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    ControlSwitchPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ControlSwitch" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- imports
+    ImportBatch:
+      type: object
+      required: [id, market, provider, kind, sourceName, sha256, rowCount, acceptedCount, rejectedCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        provider: { type: string }
+        kind: { $ref: "#/components/schemas/ImportKind" }
+        sourceName: { type: string }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        rowCount: { type: integer, minimum: 0 }
+        acceptedCount: { type: integer, minimum: 0 }
+        rejectedCount: { type: integer, minimum: 0 }
+        report:
+          type: object
+          properties:
+            rejected:
+              type: array
+              items:
+                type: object
+                required: [row, errors]
+                properties:
+                  row: { type: integer, minimum: 1 }
+                  errors: { type: array, items: { type: string } }
+        createdBy: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+    ImportBatchPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ImportBatch" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- products
+    ProductObservationInput:
+      type: object
+      required: [market, provider, externalProductId, title, currency, sourceUrl, evidenceType]
+      properties:
+        market: { $ref: "#/components/schemas/MarketCode" }
+        provider: { type: string, examples: [manual, mock] }
+        externalProductId:
+          type: string
+          minLength: 1
+          description: Stable key. For owner-entered products use the shop's product ID or a hash of the canonical product URL.
+        nicheId: { type: string, format: uuid }
         title: { type: string, minLength: 1 }
+        description: { type: string }
         sellerName: { type: string }
         productUrl: { type: string, format: uri }
+        imageUrl: { type: string, format: uri }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        price: { $ref: "#/components/schemas/Decimal" }
+        commissionRate: { $ref: "#/components/schemas/Rate" }
+        commissionFixed: { $ref: "#/components/schemas/Decimal" }
+        availability: { $ref: "#/components/schemas/Availability" }
+        rating: { type: number, minimum: 0, maximum: 5 }
+        reviewCount: { type: integer, minimum: 0 }
+        salesIndicator: { type: string, description: Verbatim from the source; never estimated. }
         sourceUrl: { type: string, format: uri }
-        price: { type: number, minimum: 0 }
-        commissionRate: { type: number, minimum: 0 }
-        currency: { type: string, minLength: 3, maxLength: 3 }
-        evidence: { type: object }
+        evidenceType: { type: string, examples: [owner_export, manual_entry, provider_api, mock] }
+        observedAt: { type: string, format: date-time }
+        evidence: { type: object, description: Raw source payload with secrets and PII removed. }
+    ProductObservation:
+      type: object
+      required: [id, productId, currency, sourceUrl, evidenceType, observedAt]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        price: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        commissionRate: { type: [number, "null"], minimum: 0, maximum: 1 }
+        commissionFixed: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        rating: { type: [number, "null"] }
+        reviewCount: { type: [integer, "null"] }
+        salesIndicator: { type: [string, "null"] }
+        availability: { oneOf: [{ $ref: "#/components/schemas/Availability" }, { type: "null" }] }
+        sourceUrl: { type: string }
+        evidenceType: { type: string }
+        importBatchId: { type: [string, "null"], format: uuid }
+        observedAt: { type: string, format: date-time }
+    ProductObservationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ProductObservation" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
     Product:
-      allOf:
-        - $ref: "#/components/schemas/ProductInput"
-        - type: object
-          properties:
-            id: { type: string, format: uuid }
-            lifecycleStatus: { type: string }
-            lastVerifiedAt: { type: string, format: date-time, nullable: true }
+      type: object
+      required: [id, market, provider, externalProductId, title, currency, availability, eligibilityStatus, lifecycleStatus, firstSeenAt, lastSeenAt, isFresh, version]
+      properties:
+        id: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        nicheId: { type: [string, "null"], format: uuid }
+        provider: { type: string }
+        externalProductId: { type: string }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        sellerName: { type: [string, "null"] }
+        productUrl: { type: [string, "null"] }
+        imageUrl: { type: [string, "null"] }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        currentPrice: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        commissionRate: { type: [number, "null"], minimum: 0, maximum: 1 }
+        commissionFixed: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        availability: { $ref: "#/components/schemas/Availability" }
+        eligibilityStatus: { $ref: "#/components/schemas/EligibilityStatus" }
+        lifecycleStatus: { $ref: "#/components/schemas/ProductLifecycleStatus" }
+        firstSeenAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        lastVerifiedAt: { type: [string, "null"], format: date-time }
+        isFresh: { type: boolean }
+        latestObservation: { oneOf: [{ $ref: "#/components/schemas/ProductObservation" }, { type: "null" }] }
+        latestScore: { oneOf: [{ $ref: "#/components/schemas/ProductScore" }, { type: "null" }] }
+        version: { type: integer }
     ProductPage:
       type: object
+      required: [items, nextCursor]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Product" } }
-        nextCursor: { type: string, nullable: true }
-      required: [items]
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- scoring
+    ScoringModel:
+      type: object
+      required: [version, weights, isActive, createdAt]
+      properties:
+        version: { type: string }
+        description: { type: [string, "null"] }
+        weights:
+          type: object
+          required: [demand, commission, demonstration, price, competition, seller]
+          properties:
+            demand: { type: number }
+            commission: { type: number }
+            demonstration: { type: number }
+            price: { type: number }
+            competition: { type: number }
+            seller: { type: number }
+        normalization: { type: object }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    ScoringModelPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ScoringModel" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    ProductScore:
+      type: object
+      required: [id, productId, market, modelVersion, components, totalScore, confidence, rationale, evidenceRefs, scoredAt]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        campaignId: { type: [string, "null"], format: uuid }
+        modelVersion: { type: string }
+        components:
+          type: object
+          description: "`null` means unknown; unknown components lower confidence and are never imputed."
+          required: [demand, commission, demonstration, price, competition, seller]
+          properties:
+            demand: { $ref: "#/components/schemas/NullableScore" }
+            commission: { $ref: "#/components/schemas/NullableScore" }
+            demonstration: { $ref: "#/components/schemas/NullableScore" }
+            price: { $ref: "#/components/schemas/NullableScore" }
+            competition: { $ref: "#/components/schemas/NullableScore" }
+            seller: { $ref: "#/components/schemas/NullableScore" }
+        totalScore: { $ref: "#/components/schemas/ScoreValue" }
+        confidence: { $ref: "#/components/schemas/ScoreValue" }
+        rationale: { type: string }
+        evidenceRefs: { type: array, items: { type: string, format: uuid } }
+        scoredAt: { type: string, format: date-time }
+    ProductScorePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ProductScore" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- campaigns
     CampaignInput:
       type: object
       required: [market, name]
       properties:
-        market: { type: string, enum: [ID, US] }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        objective: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        targetVideosPerDay: { type: number, minimum: 0, maximum: 10, default: 1 }
+        scoringModelVersion: { type: string }
+    CampaignUpdate:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
         name: { type: string }
         objective: { type: string }
         startDate: { type: string, format: date }
         endDate: { type: string, format: date }
         targetVideosPerDay: { type: number, minimum: 0, maximum: 10 }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
     Campaign:
-      allOf:
-        - $ref: "#/components/schemas/CampaignInput"
-        - type: object
-          properties:
-            id: { type: string, format: uuid }
-            status: { type: string }
+      type: object
+      required: [id, market, name, status, targetVideosPerDay, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        name: { type: string }
+        objective: { type: [string, "null"] }
+        startDate: { type: [string, "null"], format: date }
+        endDate: { type: [string, "null"], format: date }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        targetVideosPerDay: { type: number }
+        scoringModelVersion: { type: [string, "null"] }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+    CampaignPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Campaign" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    CampaignProductInput:
+      type: object
+      required: [productId, status, rationale]
+      properties:
+        productId: { type: string, format: uuid }
+        productScoreId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/CampaignProductStatus" }
+        rationale: { type: string, minLength: 1 }
+    CampaignProduct:
+      type: object
+      required: [id, campaignId, productId, status, rationale, version]
+      properties:
+        id: { type: string, format: uuid }
+        campaignId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        productScoreId: { type: [string, "null"], format: uuid }
+        status: { $ref: "#/components/schemas/CampaignProductStatus" }
+        rationale: { type: string }
+        selectedBy: { type: [string, "null"] }
+        version: { type: integer }
+    CampaignProductPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CampaignProduct" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- content
+    StoryboardScene:
+      type: object
+      required: [order, durationSeconds, visual]
+      properties:
+        order: { type: integer, minimum: 1 }
+        durationSeconds: { type: number, exclusiveMinimum: 0 }
+        visual: { type: string }
+        voiceover: { type: string }
+        onScreenText: { type: string }
+        assetIds: { type: array, items: { type: string, format: uuid } }
+    ClaimEvidence:
+      type: object
+      required: [claim, evidenceRefs]
+      properties:
+        claim: { type: string }
+        evidenceRefs:
+          type: array
+          minItems: 1
+          items: { type: string, description: Product observation ID or source URL. }
+    AiDisclosure:
+      type: object
+      required: [required, reason]
+      properties:
+        required: { type: boolean }
+        reason: { type: string }
+        label: { type: string }
     ContentInput:
       type: object
       required: [productId, market, angle, language, hook, script]
       properties:
         productId: { type: string, format: uuid }
         campaignId: { type: string, format: uuid }
-        market: { type: string, enum: [ID, US] }
-        angle: { type: string, enum: [problem,before_after,gift,hack,review,other] }
-        language: { type: string }
-        hook: { type: string }
-        script: { type: string }
-        storyboard: { type: array, items: { type: object } }
+        affiliateLinkId: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        angle: { $ref: "#/components/schemas/ContentAngle" }
+        language: { type: string, examples: [id-ID, en-US] }
+        hook: { type: string, minLength: 1 }
+        openingVisual: { type: string }
+        script: { type: string, minLength: 1 }
+        targetDurationSeconds: { type: integer, minimum: 1 }
+        storyboard: { type: array, items: { $ref: "#/components/schemas/StoryboardScene" } }
+        voiceoverText: { type: string }
+        onScreenText: { type: array, items: { type: string } }
         caption: { type: string }
         hashtags: { type: array, items: { type: string } }
-    ContentIdea:
+        cta: { type: string }
+        disclosureText: { type: string }
+        claimEvidence: { type: array, items: { $ref: "#/components/schemas/ClaimEvidence" } }
+        aiDisclosure: { $ref: "#/components/schemas/AiDisclosure" }
+    ContentUpdate:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [approved, rejected, archived] }
+        hook: { type: string }
+        openingVisual: { type: string }
+        script: { type: string }
+        targetDurationSeconds: { type: integer, minimum: 1 }
+        storyboard: { type: array, items: { $ref: "#/components/schemas/StoryboardScene" } }
+        voiceoverText: { type: string }
+        onScreenText: { type: array, items: { type: string } }
+        caption: { type: string }
+        hashtags: { type: array, items: { type: string } }
+        cta: { type: string }
+        disclosureText: { type: string }
+        claimEvidence: { type: array, items: { $ref: "#/components/schemas/ClaimEvidence" } }
+        aiDisclosure: { $ref: "#/components/schemas/AiDisclosure" }
+        affiliateLinkId: { type: string, format: uuid }
+    ContentPackage:
       allOf:
         - $ref: "#/components/schemas/ContentInput"
         - type: object
+          required: [id, status, complianceStatus, version, createdAt]
           properties:
             id: { type: string, format: uuid }
-            complianceStatus: { type: string }
-            status: { type: string }
+            status: { $ref: "#/components/schemas/ContentStatus" }
+            complianceStatus: { $ref: "#/components/schemas/ComplianceResult" }
+            generationProvider: { type: [string, "null"] }
+            modelVersion: { type: [string, "null"] }
+            promptVersion: { type: [string, "null"] }
+            approvedBy: { type: [string, "null"] }
+            approvedAt: { type: [string, "null"], format: date-time }
+            version: { type: integer }
+            createdAt: { type: string, format: date-time }
+    ContentPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ContentPackage" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    ComplianceFinding:
+      type: object
+      required: [rule, result, message]
+      properties:
+        rule: { type: string, examples: [unsupported_claim, missing_disclosure, asset_rights, restricted_product, market_account_mismatch, policy_unresearched, promotional_overlay] }
+        result: { type: string, enum: [pass, fail, review] }
+        message: { type: string }
+        policyVersion: { type: string }
+    ComplianceCheck:
+      type: object
+      required: [id, contentId, result, findings, policyVersion, checkedAt]
+      properties:
+        id: { type: string, format: uuid }
+        contentId: { type: string, format: uuid }
+        videoId: { type: [string, "null"], format: uuid }
+        videoSha256: { type: [string, "null"] }
+        result: { type: string, enum: [pass, fail, review] }
+        findings: { type: array, items: { $ref: "#/components/schemas/ComplianceFinding" } }
+        policyVersion: { type: string }
+        checkedAt: { type: string, format: date-time }
+    ComplianceCheckPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ComplianceCheck" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- videos
+    Video:
+      type: object
+      required: [id, contentId, market, renderStatus, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        contentId: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        renderStatus: { $ref: "#/components/schemas/RenderStatus" }
+        storageKey: { type: [string, "null"] }
+        mimeType: { type: [string, "null"] }
+        durationSeconds: { type: [integer, "null"] }
+        width: { type: [integer, "null"] }
+        height: { type: [integer, "null"] }
+        sizeBytes: { type: [integer, "null"] }
+        sha256: { type: [string, "null"] }
+        validationReport: { type: object }
+        provenance: { type: object }
+        createdAt: { type: string, format: date-time }
+    VideoPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Video" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- affiliate links
+    AffiliateLinkInput:
+      type: object
+      required: [productId, accountId, provider, url]
+      properties:
+        productId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        provider: { type: string }
+        url: { type: string, format: uri }
+        externalLinkId: { type: string }
+        trackingCode: { type: string }
+        expiresAt: { type: string, format: date-time }
+    AffiliateLink:
+      type: object
+      required: [id, productId, accountId, market, provider, url, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        provider: { type: string }
+        url: { type: string }
+        externalLinkId: { type: [string, "null"] }
+        trackingCode: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/LinkStatus" }
+        expiresAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+    AffiliateLinkPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AffiliateLink" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- publications
     PublicationInput:
       type: object
-      required: [videoId, accountId, scheduledAt, idempotencyKey]
+      required: [videoId, accountId, scheduledAt]
       properties:
         videoId: { type: string, format: uuid }
         accountId: { type: string, format: uuid }
-        affiliateLinkId: { type: string, format: uuid }
+        affiliateLinkId:
+          type: string
+          format: uuid
+          description: Must belong to the same account as the publication.
+        caption: { type: string }
         scheduledAt: { type: string, format: date-time }
-        idempotencyKey: { type: string }
-    Publication:
-      allOf:
-        - $ref: "#/components/schemas/PublicationInput"
-        - type: object
-          properties:
-            id: { type: string, format: uuid }
-            status: { type: string }
-            providerPostId: { type: string }
-    AnalyticsInput:
+    CreatorActionInput:
       type: object
-      required: [publicationId, provider, observedAt]
+      required: [version, posted, productLinkStatus]
+      properties:
+        version: { type: integer, minimum: 1 }
+        posted: { type: boolean, description: Whether the creator published the draft in the app. }
+        providerPostId: { type: string }
+        productLinkStatus: { type: string, enum: [not_attached, attached_by_creator] }
+        note: { type: string }
+    Publication:
+      type: object
+      required: [id, videoId, accountId, market, provider, status, productLinkStatus, idempotencyKey, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        videoId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        affiliateLinkId: { type: [string, "null"], format: uuid }
+        provider: { type: string }
+        publishMode: { type: [string, "null"], enum: [draft, direct, null] }
+        status: { $ref: "#/components/schemas/PublicationStatus" }
+        statusReason: { type: [string, "null"] }
+        gateResult: { type: object, description: Last gate evaluation with every reason. }
+        productLinkStatus: { $ref: "#/components/schemas/ProductLinkStatus" }
+        caption: { type: [string, "null"] }
+        scheduledAt: { type: [string, "null"], format: date-time }
+        publishedAt: { type: [string, "null"], format: date-time }
+        providerPublishId: { type: [string, "null"] }
+        providerPostId: { type: [string, "null"] }
+        creatorActionConfirmedAt: { type: [string, "null"], format: date-time }
+        lastReconciledAt: { type: [string, "null"], format: date-time }
+        idempotencyKey: { type: string }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+    PublicationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Publication" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- analytics
+    AnalyticsSnapshotInput:
+      type: object
+      required: [publicationId, provider, observedAt, metricWindow]
       properties:
         publicationId: { type: string, format: uuid }
         provider: { type: string }
         observedAt: { type: string, format: date-time }
-        metricWindow: { type: string }
+        providerUpdatedAt: { type: string, format: date-time }
+        metricWindow: { type: string, examples: [lifetime, 7d, 2026-12-01/2026-12-07] }
+        attributionWindow: { type: string, description: As defined by the provider; snapshots with different windows are never compared. }
         views: { type: integer, minimum: 0 }
-        clicks: { type: integer, minimum: 0 }
-        orders: { type: integer, minimum: 0 }
-        revenue: { type: number, minimum: 0 }
-        commission: { type: number, minimum: 0 }
-        currency: { type: string }
+        likes: { type: integer, minimum: 0 }
+        comments: { type: integer, minimum: 0 }
+        shares: { type: integer, minimum: 0 }
+        watchTimeSeconds: { type: number, minimum: 0 }
+        completionRate: { $ref: "#/components/schemas/Rate" }
+        productClicks: { type: integer, minimum: 0 }
+        attributedOrders: { type: integer, minimum: 0 }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        attributedRevenue: { $ref: "#/components/schemas/Decimal" }
+        estimatedCommission: { $ref: "#/components/schemas/Decimal" }
+        settledCommission: { $ref: "#/components/schemas/Decimal" }
+        rawMetricNames: { type: object, description: Map of normalized name to provider metric name. }
         rawMetrics: { type: object }
-    AgentRun:
+        sourceRef: { type: string }
+    AnalyticsSnapshot:
+      allOf:
+        - $ref: "#/components/schemas/AnalyticsSnapshotInput"
+        - type: object
+          required: [id, market]
+          properties:
+            id: { type: string, format: uuid }
+            market: { $ref: "#/components/schemas/MarketCode" }
+            importBatchId: { type: [string, "null"], format: uuid }
+    AnalyticsSnapshotPage:
       type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AnalyticsSnapshot" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    AnalyticsSummary:
+      type: object
+      required: [market, currency, from, to, groupBy, rows]
+      properties:
+        market: { $ref: "#/components/schemas/MarketCode" }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        groupBy: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [key, attributionWindow, sampleSize]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              attributionWindow: { type: string }
+              sampleSize: { type: integer, description: Number of publications contributing. }
+              views: { type: [integer, "null"] }
+              productClicks: { type: [integer, "null"] }
+              attributedOrders: { type: [integer, "null"] }
+              estimatedCommission: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+              settledCommission: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+              ctr: { type: [number, "null"] }
+              cvr: { type: [number, "null"] }
+              epc: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+              operatingCost: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+              netContribution: { type: [string, "null"], description: Settled commission minus attributable costs; may be negative. }
+    AffiliateOrder:
+      type: object
+      required: [id, market, accountId, provider, externalOrderId, orderStatus, currency, observedAt]
       properties:
         id: { type: string, format: uuid }
-        workflow: { type: string }
-        status: { type: string }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        accountId: { type: string, format: uuid }
+        provider: { type: string }
+        externalOrderId: { type: string }
+        productId: { type: [string, "null"], format: uuid }
+        affiliateLinkId: { type: [string, "null"], format: uuid }
+        publicationId: { type: [string, "null"], format: uuid }
+        orderStatus: { $ref: "#/components/schemas/OrderStatus" }
+        quantity: { type: [integer, "null"] }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        gmv: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        estimatedCommission: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        settledCommission: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        attributionWindow: { type: [string, "null"] }
+        orderedAt: { type: [string, "null"], format: date-time }
+        settledAt: { type: [string, "null"], format: date-time }
+        observedAt: { type: string, format: date-time }
+    AffiliateOrderPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AffiliateOrder" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- costs
+    OperatingCostInput:
+      type: object
+      required: [market, category, description, amount, currency, periodStart, periodEnd]
+      properties:
+        market: { $ref: "#/components/schemas/MarketCode" }
+        category: { $ref: "#/components/schemas/CostCategory" }
+        description: { type: string, minLength: 1 }
+        amount: { $ref: "#/components/schemas/Decimal" }
+        currency: { $ref: "#/components/schemas/CurrencyCode" }
+        amountMarketCurrency: { $ref: "#/components/schemas/Decimal" }
+        fxRate: { type: number, exclusiveMinimum: 0 }
+        fxSource: { type: string }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        source: { type: string, enum: [manual, provider_invoice, metered], default: manual }
+        reference: { type: string }
+      dependentRequired:
+        amountMarketCurrency: [fxRate]
+        fxRate: [amountMarketCurrency]
+    OperatingCost:
+      allOf:
+        - $ref: "#/components/schemas/OperatingCostInput"
+        - type: object
+          required: [id, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            createdBy: { type: [string, "null"] }
+            createdAt: { type: string, format: date-time }
+    OperatingCostPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/OperatingCost" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- agent runs
+    AgentRunInput:
+      type: object
+      required: [workflow, market]
+      properties:
+        workflow: { $ref: "#/components/schemas/WorkflowName" }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        input: { type: object }
+    AgentRun:
+      type: object
+      required: [id, workflow, status, triggerType, traceId, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        agentName: { type: string }
+        workflow: { $ref: "#/components/schemas/WorkflowName" }
+        market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
+        status: { $ref: "#/components/schemas/RunStatus" }
+        triggerType: { type: string, enum: [scheduled, manual, api, retry] }
+        traceId: { type: string, format: uuid }
+        jobId: { type: [string, "null"] }
+        error: { oneOf: [{ $ref: "#/components/schemas/Error" }, { type: "null" }] }
         createdAt: { type: string, format: date-time }
-    JobAccepted:
+        startedAt: { type: [string, "null"], format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+    AgentRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/AgentRun"
+        - type: object
+          required: [actions]
+          properties:
+            input: { type: object }
+            output: { type: object }
+            actions:
+              type: array
+              items:
+                type: object
+                required: [id, actionName, status, startedAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  actionName: { type: string }
+                  resourceType: { type: [string, "null"] }
+                  resourceId: { type: [string, "null"], format: uuid }
+                  status: { type: string, enum: [started, succeeded, failed, skipped] }
+                  startedAt: { type: string, format: date-time }
+                  completedAt: { type: [string, "null"], format: date-time }
+    AgentRunPage:
       type: object
+      required: [items, nextCursor]
       properties:
-        jobId: { type: string }
-        status: { type: string, enum: [queued] }
-      required: [jobId, status]
-    Error:
+        items: { type: array, items: { $ref: "#/components/schemas/AgentRun" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- reports, exceptions, audit
+    ReportInput:
       type: object
+      required: [type]
       properties:
-        code: { type: string }
-        message: { type: string }
-        correlationId: { type: string }
-      required: [code, message]
+        type: { $ref: "#/components/schemas/ReportType" }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+    Report:
+      type: object
+      required: [id, type, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/ReportType" }
+        market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
+        periodStart: { type: [string, "null"], format: date }
+        periodEnd: { type: [string, "null"], format: date }
+        status: { type: string, enum: [queued, generating, ready, failed] }
+        summary: { type: [string, "null"] }
+        content: { type: object, description: "Sections separate verified facts, estimates, assumptions and recommendations." }
+        runId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
+    ReportPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Report" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    OperationalException:
+      type: object
+      required: [id, severity, category, title, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
+        accountId: { type: [string, "null"], format: uuid }
+        severity: { $ref: "#/components/schemas/Severity" }
+        category: { type: string, examples: [credential_revoked, publication_uncertain, compliance_blocked, cost_threshold, workflow_failed] }
+        title: { type: string }
+        details: { type: object }
+        resourceType: { type: [string, "null"] }
+        resourceId: { type: [string, "null"], format: uuid }
+        status: { $ref: "#/components/schemas/ExceptionStatus" }
+        traceId: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+        acknowledgedAt: { type: [string, "null"], format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
+        resolvedBy: { type: [string, "null"] }
+    ExceptionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/OperationalException" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    AuditLog:
+      type: object
+      required: [id, actorType, action, resourceType, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        actorType: { type: string, enum: [owner, reviewer, automation, operator_agent, system, provider] }
+        actorId: { type: [string, "null"] }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, "null"], format: uuid }
+        market: { oneOf: [{ $ref: "#/components/schemas/MarketCode" }, { type: "null" }] }
+        traceId: { type: [string, "null"], format: uuid }
+        details: { type: object }
+        createdAt: { type: string, format: date-time }
+    AuditLogPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AuditLog" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }

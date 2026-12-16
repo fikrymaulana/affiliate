@@ -6,9 +6,10 @@
 - Separate worker processes for long-running tasks.
 - PostgreSQL is the source of truth.
 - Redis + BullMQ handles asynchronous work.
-- n8n handles scheduled orchestration and human notifications.
-- Muse is the primary conversational/browser-based operator, not a backend dependency.
-- Provider adapters isolate TikTok and media integrations.
+- n8n handles scheduled orchestration and human notifications. It uses its own database (`n8n`), separate from the application schema.
+- BullMQ repeatable jobs own time-critical scheduling and publication execution. n8n triggers runs, monitors, reports and notifies, but never executes publications itself.
+- Muse is the primary conversational/browser-based operator, not a backend dependency. The system never calls Muse. Muse reads the operator report surface, and later may call this API through a verified connector with a read-only `operator_agent` key.
+- Provider adapters isolate TikTok, content-generation, media and owner-import integrations.
 - Object storage holds generated media; database stores metadata and keys.
 
 ## 2. Logical components
@@ -39,8 +40,9 @@ BullMQ workers:
 - asset-generation
 - video-rendering
 - compliance-check
-- publication-scheduler
+- publication-scheduler (BullMQ repeatable job; picks up due publications by account timezone)
 - publication-executor
+- publication-reconciler
 - analytics-ingestion
 - report-generation
 
@@ -56,6 +58,16 @@ Each worker must:
 ### n8n
 Use n8n for cron triggers, workflow sequencing, operational alerts and owner notifications. Business logic and durable state transitions remain in the API. n8n must not become a second source of truth.
 
+n8n authenticates to the API with an `automation`-role key. Publication timing and execution belong to the BullMQ scheduler, so one scheduler owns them and two can't race on the same publication. The n8n publication workflow (WF-04) is a monitor: it alerts on publications that are blocked, stuck, or awaiting creator action.
+
+### Operator report surface
+Read-only endpoints present the system state in a form a human, or Muse through its browser, can review:
+- reports, exceptions and the capability matrix
+- control switches
+- analytics summaries
+
+Every report separates verified facts, estimates, assumptions and recommendations.
+
 ### Muse
 Muse receives operating instructions and uses its supported browser/connectors to inspect reports, initiate approved tasks and communicate exceptions. Do not assume a public Muse API, webhook, MCP server, headless automation endpoint or programmatic invocation channel.
 
@@ -69,10 +81,10 @@ Recommended operating pattern:
 
 ## 3. Deployment topology
 
-Development:
-- PostgreSQL 16
+Development (`compose.yaml` at the repository root; Podman or Docker):
+- PostgreSQL 16 (application database plus a separate `n8n` database)
 - Redis 7
-- n8n
+- n8n (pinned version)
 - API and workers added in application phases
 - optional local S3-compatible storage (MinIO) may be added after object-storage adapter is implemented
 

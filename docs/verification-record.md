@@ -14,3 +14,8 @@ Update this file during Phase 0 and before production.
 | TBD | ID/US | Shoppable product attachment through publishing API | Not verified | | Treat separately from video posting |
 | TBD | ID/US | Affiliate order/commission analytics | Not verified | | Verify attribution window and fields |
 | TBD | Global | Muse connector/API integration | Not verified | | Do not assume callable endpoint |
+| 2026-12-16 | Global | Muse custom connectors / MCP / developer connector platform | Secondary sources only; not confirmed in Meta docs | https://www.meta.com/help/superintelligence/1687253048996149/ ; https://parallel.ai/articles/meta-muse-custom-integrations | If confirmed, Muse would call our API with a read-only `operator_agent` key. We never call Muse. |
+| 2026-12-16 | ID/US | Product anchor / affiliate link via Content Posting API | No evidence found; treated as `not_supported` | https://developers.tiktok.com/docs/en/content-posting-api-reference-direct-post | Anchors are created in Seller Center / Ads Manager / in-app |
+| 2026-12-16 | ID/US | Unaudited Direct Post limits | Product-documented | https://developers.tiktok.com/docs/en/content-posting-api-reference-direct-post | Private accounts only; max 5 posting users per 24 h |
+| 2026-12-16 | ID/US | App-added promotional overlays | Product-documented restriction; applicability to our renders needs policy review | https://developers.tiktok.com/docs/en/content-sharing-guidelines | Compliance returns `review` for on-screen promotional overlays |
+| TBD | ID | Affiliate API portal (TikTok Shop by Tokopedia / Partner Center merge) | Not verified | https://developer.tokopedia.com/news/toko-ttspc0 | |

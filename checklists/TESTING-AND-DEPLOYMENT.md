@@ -24,7 +24,7 @@
 - [ ] PostgreSQL/Redis bind only to private interfaces.
 - [ ] Tokens encrypted or stored in a secrets manager.
 - [ ] Logs redact tokens, cookies and PII.
-- [ ] Webhook signatures validated where supported.
+- [ ] Webhook signatures validated where supported (N/A until a provider webhook is verified and implemented).
 - [ ] Dependencies scanned.
 - [ ] Backups encrypted.
 

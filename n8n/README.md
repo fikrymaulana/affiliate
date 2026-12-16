@@ -6,7 +6,9 @@ These are implementation specifications, not pre-authorized live integrations. B
 - API base URL is an n8n environment variable `AUTOPILOT_API_BASE_URL`.
 - Authentication uses an n8n Header Auth credential.
 - All API writes include `Idempotency-Key`.
-- Use `market=ID` and `market=US` as separate workflow branches.
+- Use `market=ID` and `market=US` as separate workflow branches, each with its own schedule trigger in that market's timezone. `GENERIC_TIMEZONE` alone fires both branches at the same instant.
+- Idempotency keys are derived from `workflow + market + scheduled date`, so a re-run of the same slot is a no-op.
+- The existing `WF-01` and `WF-04` JSON exports predate API 1.1.0. They are rebuilt in Phase 7 (single trigger, missing auth and idempotency headers).
 - Workflow errors go to an error handler and create an `agent_run`/audit event.
 - Do not call TikTok endpoints directly from generic workflow nodes; use backend provider adapters.
 
@@ -41,16 +43,15 @@ Steps:
 5. Mark content ready only when render and compliance pass.
 6. Route failures to exception queue.
 
-## WF-04 Publication Scheduler
-Trigger: every 5 minutes.
+## WF-04 Publication Monitor
+Trigger: every 15 minutes.
+
+Publication timing and execution are owned by the backend BullMQ scheduler (see ARCHITECTURE §2). The backend evaluates every gate: publishing mode, control switches, capability, compliance, consent and idempotency. This workflow only observes and alerts, so two schedulers never act on the same publication.
+
 Steps:
-1. Fetch due publications.
-2. Verify account publishing mode and provider capabilities.
-3. If disabled, do not execute.
-4. If draft, call provider draft adapter only when scope exists.
-5. If direct, require all authorization/audit/consent/compliance gates.
-6. Use idempotency key and reconcile status before retry.
-7. Notify on failure.
+1. Fetch `GET /publications?status=blocked`, `?status=reconciling`, `?status=awaiting_creator_action`, and overdue `?status=queued&dueBefore=<now - 30m>`.
+2. For each new item, notify the owner with the gate reasons (`gateResult`) or required in-app action.
+3. Never call `/publications/{id}/execute` from n8n.
 
 ## WF-05 Analytics Ingestion
 Trigger: every 6 hours (provider limits permitting).
