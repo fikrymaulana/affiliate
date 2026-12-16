@@ -1,0 +1,489 @@
+openapi: 3.1.0
+info:
+  title: Affiliate Autopilot API
+  version: 1.0.0
+  description: Internal API contract for the Affiliate Autopilot application.
+servers:
+  - url: http://localhost:3000/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Health
+  - name: Markets
+  - name: Products
+  - name: Campaigns
+  - name: Content
+  - name: Publications
+  - name: Analytics
+  - name: Agent
+paths:
+  /health:
+    get:
+      tags: [Health]
+      security: []
+      summary: Health check
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /markets:
+    get:
+      tags: [Markets]
+      summary: List configured markets
+      responses:
+        "200":
+          description: Markets
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Market" }
+  /products:
+    get:
+      tags: [Products]
+      summary: Search products
+      parameters:
+        - in: query
+          name: market
+          schema: { type: string, enum: [ID, US] }
+        - in: query
+          name: nicheId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Product page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPage" }
+    post:
+      tags: [Products]
+      summary: Ingest or create a product observation
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductInput" }
+      responses:
+        "201":
+          description: Product created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /products/{productId}:
+    get:
+      tags: [Products]
+      summary: Get product and latest evidence
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: Product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /products/{productId}/score:
+    post:
+      tags: [Products]
+      summary: Score a product using configured scoring model
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "202":
+          description: Scoring job accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+  /campaigns:
+    get:
+      tags: [Campaigns]
+      summary: List campaigns
+      parameters:
+        - in: query
+          name: market
+          schema: { type: string, enum: [ID, US] }
+      responses:
+        "200":
+          description: Campaigns
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Campaign" }
+    post:
+      tags: [Campaigns]
+      summary: Create campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignInput" }
+      responses:
+        "201":
+          description: Created campaign
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Campaign" }
+  /campaigns/{campaignId}/plan:
+    post:
+      tags: [Campaigns]
+      summary: Generate campaign plan
+      parameters:
+        - in: path
+          name: campaignId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: Planning job accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+  /content:
+    get:
+      tags: [Content]
+      summary: List content ideas
+      parameters:
+        - in: query
+          name: market
+          schema: { type: string, enum: [ID, US] }
+        - in: query
+          name: campaignId
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Content items
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ContentIdea" }
+    post:
+      tags: [Content]
+      summary: Create content idea
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContentInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentIdea" }
+  /content/{contentId}/render:
+    post:
+      tags: [Content]
+      summary: Queue video render
+      parameters:
+        - in: path
+          name: contentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: Render queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+  /content/{contentId}/compliance:
+    post:
+      tags: [Content]
+      summary: Run compliance checks
+      parameters:
+        - in: path
+          name: contentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: Check queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+  /publications:
+    get:
+      tags: [Publications]
+      summary: List scheduled and completed publications
+      parameters:
+        - in: query
+          name: market
+          schema: { type: string, enum: [ID, US] }
+        - in: query
+          name: status
+          schema: { type: string }
+      responses:
+        "200":
+          description: Publications
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Publication" }
+    post:
+      tags: [Publications]
+      summary: Schedule a publication
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublicationInput" }
+      responses:
+        "201":
+          description: Scheduled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Publication" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /publications/{publicationId}/execute:
+    post:
+      tags: [Publications]
+      summary: Request publication execution (provider gates are enforced)
+      parameters:
+        - in: path
+          name: publicationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: Execution queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+        "403":
+          description: Publishing mode or provider capability blocks execution
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /analytics/snapshots:
+    post:
+      tags: [Analytics]
+      summary: Ingest analytics snapshot
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnalyticsInput" }
+      responses:
+        "201":
+          description: Snapshot recorded
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string, format: uuid } } }
+  /agent/runs:
+    get:
+      tags: [Agent]
+      summary: List agent workflow runs
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentRun" }
+    post:
+      tags: [Agent]
+      summary: Start an internal workflow run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workflow]
+              properties:
+                workflow: { type: string }
+                market: { type: string, enum: [ID, US] }
+                input: { type: object }
+      responses:
+        "202":
+          description: Run queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    ProductId:
+      in: path
+      name: productId
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 255 }
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Idempotency or state conflict
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Health:
+      type: object
+      properties:
+        status: { type: string, enum: [ok] }
+        timestamp: { type: string, format: date-time }
+      required: [status, timestamp]
+    Market:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, enum: [ID, US] }
+        name: { type: string }
+        currency: { type: string }
+        locale: { type: string }
+        timezone: { type: string }
+      required: [id, code, currency, locale, timezone]
+    ProductInput:
+      type: object
+      required: [market, provider, title, currency, sourceUrl]
+      properties:
+        market: { type: string, enum: [ID, US] }
+        nicheId: { type: string, format: uuid }
+        provider: { type: string }
+        externalProductId: { type: string }
+        title: { type: string, minLength: 1 }
+        sellerName: { type: string }
+        productUrl: { type: string, format: uri }
+        sourceUrl: { type: string, format: uri }
+        price: { type: number, minimum: 0 }
+        commissionRate: { type: number, minimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        evidence: { type: object }
+    Product:
+      allOf:
+        - $ref: "#/components/schemas/ProductInput"
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            lifecycleStatus: { type: string }
+            lastVerifiedAt: { type: string, format: date-time, nullable: true }
+    ProductPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Product" } }
+        nextCursor: { type: string, nullable: true }
+      required: [items]
+    CampaignInput:
+      type: object
+      required: [market, name]
+      properties:
+        market: { type: string, enum: [ID, US] }
+        name: { type: string }
+        objective: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        targetVideosPerDay: { type: number, minimum: 0, maximum: 10 }
+    Campaign:
+      allOf:
+        - $ref: "#/components/schemas/CampaignInput"
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string }
+    ContentInput:
+      type: object
+      required: [productId, market, angle, language, hook, script]
+      properties:
+        productId: { type: string, format: uuid }
+        campaignId: { type: string, format: uuid }
+        market: { type: string, enum: [ID, US] }
+        angle: { type: string, enum: [problem,before_after,gift,hack,review,other] }
+        language: { type: string }
+        hook: { type: string }
+        script: { type: string }
+        storyboard: { type: array, items: { type: object } }
+        caption: { type: string }
+        hashtags: { type: array, items: { type: string } }
+    ContentIdea:
+      allOf:
+        - $ref: "#/components/schemas/ContentInput"
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            complianceStatus: { type: string }
+            status: { type: string }
+    PublicationInput:
+      type: object
+      required: [videoId, accountId, scheduledAt, idempotencyKey]
+      properties:
+        videoId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        affiliateLinkId: { type: string, format: uuid }
+        scheduledAt: { type: string, format: date-time }
+        idempotencyKey: { type: string }
+    Publication:
+      allOf:
+        - $ref: "#/components/schemas/PublicationInput"
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string }
+            providerPostId: { type: string }
+    AnalyticsInput:
+      type: object
+      required: [publicationId, provider, observedAt]
+      properties:
+        publicationId: { type: string, format: uuid }
+        provider: { type: string }
+        observedAt: { type: string, format: date-time }
+        metricWindow: { type: string }
+        views: { type: integer, minimum: 0 }
+        clicks: { type: integer, minimum: 0 }
+        orders: { type: integer, minimum: 0 }
+        revenue: { type: number, minimum: 0 }
+        commission: { type: number, minimum: 0 }
+        currency: { type: string }
+        rawMetrics: { type: object }
+    AgentRun:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflow: { type: string }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+    JobAccepted:
+      type: object
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+      required: [jobId, status]
+    Error:
+      type: object
+      properties:
+        code: { type: string }
+        message: { type: string }
+        correlationId: { type: string }
+      required: [code, message]

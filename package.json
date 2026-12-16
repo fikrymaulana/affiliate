@@ -1,0 +1,10 @@
+{
+  "name": "affiliate-autopilot",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Muse-operated multi-market affiliate business automation platform",
+  "packageManager": "pnpm@10",
+  "scripts": {
+    "docs:check": "echo 'Documentation package ready'"
+  }
+}
