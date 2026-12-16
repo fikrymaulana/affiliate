@@ -1,0 +1,411 @@
+import type { z } from 'zod';
+import type {
+  AgentRun,
+  AgentRunInput,
+  ErrorBody,
+  ExceptionUpdate,
+  MarketCode,
+} from '@autopilot/contracts';
+import {
+  getEffectiveSwitches,
+  keyset,
+  sortKey,
+  SqlFilter,
+  toPage,
+  withTransaction,
+  type KeysetRow,
+  type Page,
+  type PageRequest,
+  type Queryable,
+} from '@autopilot/database';
+import { recordAudit } from './audit.js';
+import { enqueueEvent } from './outbox.js';
+import {
+  conflict,
+  findMarket,
+  forbidden,
+  iso,
+  isoRequired,
+  notFound,
+  type DomainContext,
+} from './shared.js';
+
+// ---- agent runs ----------------------------------------------------------------------------
+
+interface RunRow extends KeysetRow {
+  agent_name: string;
+  workflow_name: AgentRun['workflow'];
+  market: MarketCode | null;
+  status: AgentRun['status'];
+  trigger_type: AgentRun['triggerType'];
+  trace_id: string;
+  job_id: string | null;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  error: ErrorBody | null;
+  created_at: Date;
+  started_at: Date | null;
+  completed_at: Date | null;
+}
+
+const toRun = (r: RunRow): AgentRun => ({
+  id: r.id,
+  agentName: r.agent_name,
+  workflow: r.workflow_name,
+  market: r.market,
+  status: r.status,
+  triggerType: r.trigger_type,
+  traceId: r.trace_id,
+  jobId: r.job_id,
+  error: r.error,
+  createdAt: isoRequired(r.created_at),
+  startedAt: iso(r.started_at),
+  completedAt: iso(r.completed_at),
+});
+
+const RUN_KEYSET = { sort: 'r.created_at', sortType: 'timestamptz', id: 'r.id' } as const;
+const RUN_SELECT = `SELECT r.*, m.code AS market, ${sortKey(RUN_KEYSET)} FROM agent_runs r LEFT JOIN markets m ON m.id = r.market_id`;
+
+/** Queue event that asks a worker to execute an agent run. */
+export const AGENT_RUN_REQUESTED = 'agent_run.requested';
+
+export async function listRuns(
+  db: Queryable,
+  query: {
+    market?: MarketCode | undefined;
+    workflow?: AgentRun['workflow'] | undefined;
+    status?: AgentRun['status'] | undefined;
+  },
+  page: PageRequest,
+): Promise<Page<AgentRun>> {
+  const filter = new SqlFilter()
+    .whereIf(query.market, 'm.code = ?')
+    .whereIf(query.workflow, 'r.workflow_name = ?')
+    .whereIf(query.status, 'r.status = ?');
+  const tail = keyset(filter, page, RUN_KEYSET);
+  const { rows } = await db.query<RunRow>(`${RUN_SELECT} ${filter.toSql()} ${tail}`, filter.params);
+  return toPage(rows, page, toRun);
+}
+
+export async function getRun(db: Queryable, id: string) {
+  const { rows } = await db.query<RunRow>(`${RUN_SELECT} WHERE r.id = $1`, [id]);
+  const row = rows[0];
+  if (!row) throw notFound('Agent run');
+  const { rows: actions } = await db.query<{
+    id: string;
+    action_name: string;
+    resource_type: string | null;
+    resource_id: string | null;
+    status: 'started' | 'succeeded' | 'failed' | 'skipped';
+    started_at: Date;
+    completed_at: Date | null;
+  }>('SELECT * FROM agent_actions WHERE agent_run_id = $1 ORDER BY started_at, id', [id]);
+  return {
+    ...toRun(row),
+    input: row.input,
+    output: row.output,
+    actions: actions.map((a) => ({
+      id: a.id,
+      actionName: a.action_name,
+      resourceType: a.resource_type,
+      resourceId: a.resource_id,
+      status: a.status,
+      startedAt: isoRequired(a.started_at),
+      completedAt: iso(a.completed_at),
+    })),
+  };
+}
+
+/**
+ * Creates a queued run and, in the same transaction, the outbox event that hands it to a worker.
+ * Refused while jobs are paused for the market.
+ */
+export async function startRun(
+  ctx: DomainContext,
+  input: z.infer<typeof AgentRunInput>,
+): Promise<AgentRun> {
+  return withTransaction(ctx.pool, async (tx) => {
+    const market = await findMarket(tx, input.market);
+    if (!market.isActive) throw conflict('MARKET_INACTIVE', `Market ${market.code} is not active.`);
+    const switches = await getEffectiveSwitches(tx, { marketId: market.id });
+    if (!switches.jobsEnabled) {
+      throw forbidden(
+        'JOBS_PAUSED',
+        `Jobs are paused for market ${market.code} by a control switch.`,
+      );
+    }
+    const { rows } = await tx.query<{ id: string; trace_id: string }>(
+      `INSERT INTO agent_runs (agent_name, workflow_name, market_id, trigger_type, input, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, trace_id`,
+      [
+        ctx.actor.name,
+        input.workflow,
+        market.id,
+        ctx.actor.type === 'automation' ? 'scheduled' : 'manual',
+        input.input,
+        ctx.actor.name,
+      ],
+    );
+    const run = rows[0] as { id: string; trace_id: string };
+    const eventId = await enqueueEvent(tx, {
+      aggregateType: 'agent_run',
+      aggregateId: run.id,
+      eventType: AGENT_RUN_REQUESTED,
+      payload: {
+        runId: run.id,
+        workflow: input.workflow,
+        marketId: market.id,
+        traceId: run.trace_id,
+      },
+    });
+    await tx.query('UPDATE agent_runs SET job_id = $2 WHERE id = $1', [run.id, eventId]);
+    await recordAudit(tx, ctx, {
+      action: 'agent_run.started',
+      resourceType: 'agent_run',
+      resourceId: run.id,
+      marketId: market.id,
+      details: { workflow: input.workflow },
+    });
+    const { rows: created } = await tx.query<RunRow>(`${RUN_SELECT} WHERE r.id = $1`, [run.id]);
+    return toRun(created[0] as RunRow);
+  });
+}
+
+// ---- reports (read) ------------------------------------------------------------------------
+
+interface ReportRow extends KeysetRow {
+  market: MarketCode | null;
+  report_type:
+    'daily_discovery' | 'daily_operations' | 'weekly_campaign' | 'weekly_optimization' | 'custom';
+  period_start: string | null;
+  period_end: string | null;
+  status: 'queued' | 'generating' | 'ready' | 'failed';
+  summary: string | null;
+  content: Record<string, unknown>;
+  agent_run_id: string | null;
+  created_at: Date;
+  completed_at: Date | null;
+}
+
+const toReport = (r: ReportRow) => ({
+  id: r.id,
+  type: r.report_type,
+  market: r.market,
+  periodStart: r.period_start,
+  periodEnd: r.period_end,
+  status: r.status,
+  summary: r.summary,
+  content: r.content,
+  runId: r.agent_run_id,
+  createdAt: isoRequired(r.created_at),
+  completedAt: iso(r.completed_at),
+});
+
+const REPORT_KEYSET = { sort: 'r.created_at', sortType: 'timestamptz', id: 'r.id' } as const;
+const REPORT_SELECT = `SELECT r.*, m.code AS market, ${sortKey(REPORT_KEYSET)} FROM reports r LEFT JOIN markets m ON m.id = r.market_id`;
+
+export async function listReports(
+  db: Queryable,
+  query: { market?: MarketCode | undefined; type?: ReportRow['report_type'] | undefined },
+  page: PageRequest,
+) {
+  const filter = new SqlFilter()
+    .whereIf(query.market, 'm.code = ?')
+    .whereIf(query.type, 'r.report_type = ?');
+  const tail = keyset(filter, page, REPORT_KEYSET);
+  const { rows } = await db.query<ReportRow>(
+    `${REPORT_SELECT} ${filter.toSql()} ${tail}`,
+    filter.params,
+  );
+  return toPage(rows, page, toReport);
+}
+
+export async function getReport(db: Queryable, id: string) {
+  const { rows } = await db.query<ReportRow>(`${REPORT_SELECT} WHERE r.id = $1`, [id]);
+  if (!rows[0]) throw notFound('Report');
+  return toReport(rows[0]);
+}
+
+// ---- exceptions ----------------------------------------------------------------------------
+
+interface ExceptionRow extends KeysetRow {
+  market: MarketCode | null;
+  account_id: string | null;
+  severity: 'info' | 'warning' | 'critical';
+  category: string;
+  title: string;
+  details: Record<string, unknown>;
+  resource_type: string | null;
+  resource_id: string | null;
+  status: 'open' | 'acknowledged' | 'resolved';
+  trace_id: string | null;
+  created_at: Date;
+  acknowledged_at: Date | null;
+  resolved_at: Date | null;
+  resolved_by: string | null;
+}
+
+const toException = (r: ExceptionRow) => ({
+  id: r.id,
+  market: r.market,
+  accountId: r.account_id,
+  severity: r.severity,
+  category: r.category,
+  title: r.title,
+  details: r.details,
+  resourceType: r.resource_type,
+  resourceId: r.resource_id,
+  status: r.status,
+  traceId: r.trace_id,
+  createdAt: isoRequired(r.created_at),
+  acknowledgedAt: iso(r.acknowledged_at),
+  resolvedAt: iso(r.resolved_at),
+  resolvedBy: r.resolved_by,
+});
+
+const EXCEPTION_KEYSET = { sort: 'e.created_at', sortType: 'timestamptz', id: 'e.id' } as const;
+const EXCEPTION_SELECT = `SELECT e.*, m.code AS market, ${sortKey(EXCEPTION_KEYSET)} FROM exceptions e LEFT JOIN markets m ON m.id = e.market_id`;
+
+export async function listExceptions(
+  db: Queryable,
+  query: {
+    market?: MarketCode | undefined;
+    status?: ExceptionRow['status'] | undefined;
+    severity?: ExceptionRow['severity'] | undefined;
+  },
+  page: PageRequest,
+) {
+  const filter = new SqlFilter()
+    .whereIf(query.market, 'm.code = ?')
+    .whereIf(query.status, 'e.status = ?')
+    .whereIf(query.severity, 'e.severity = ?');
+  const tail = keyset(filter, page, EXCEPTION_KEYSET);
+  const { rows } = await db.query<ExceptionRow>(
+    `${EXCEPTION_SELECT} ${filter.toSql()} ${tail}`,
+    filter.params,
+  );
+  return toPage(rows, page, toException);
+}
+
+export interface NewException {
+  marketId?: string | null;
+  accountId?: string | null;
+  severity: ExceptionRow['severity'];
+  category: string;
+  title: string;
+  details?: Record<string, unknown>;
+  resourceType?: string;
+  resourceId?: string;
+  traceId?: string;
+}
+
+/** Raises an exception for owner attention (workers use this from later phases). */
+export async function raiseException(db: Queryable, exception: NewException): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO exceptions (market_id, account_id, severity, category, title, details, resource_type, resource_id, trace_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [
+      exception.marketId ?? null,
+      exception.accountId ?? null,
+      exception.severity,
+      exception.category,
+      exception.title,
+      exception.details ?? {},
+      exception.resourceType ?? null,
+      exception.resourceId ?? null,
+      exception.traceId ?? null,
+    ],
+  );
+  return (rows[0] as { id: string }).id;
+}
+
+const EXCEPTION_ORDER = { open: 0, acknowledged: 1, resolved: 2 } as const;
+
+/** Moves an exception forward (open → acknowledged → resolved); it never reopens. */
+export async function updateException(
+  ctx: DomainContext,
+  id: string,
+  input: z.infer<typeof ExceptionUpdate>,
+) {
+  return withTransaction(ctx.pool, async (tx) => {
+    const { rows: current } = await tx.query<ExceptionRow>(
+      `${EXCEPTION_SELECT} WHERE e.id = $1 FOR UPDATE OF e`,
+      [id],
+    );
+    const row = current[0];
+    if (!row) throw notFound('Exception');
+    if (EXCEPTION_ORDER[input.status] < EXCEPTION_ORDER[row.status]) {
+      throw conflict(
+        'INVALID_TRANSITION',
+        `A ${row.status} exception cannot become ${input.status}.`,
+      );
+    }
+    await tx.query(
+      `UPDATE exceptions
+          SET status = $2,
+              acknowledged_at = COALESCE(acknowledged_at, now()),
+              resolved_at = CASE WHEN $3 THEN COALESCE(resolved_at, now()) END,
+              resolved_by = CASE WHEN $3 THEN $4 END,
+              resolution_note = COALESCE($5, resolution_note)
+        WHERE id = $1`,
+      [id, input.status, input.status === 'resolved', ctx.actor.name, input.note ?? null],
+    );
+    await recordAudit(tx, ctx, {
+      action: `exception.${input.status}`,
+      resourceType: 'exception',
+      resourceId: id,
+      details: { note: input.note },
+    });
+    const { rows } = await tx.query<ExceptionRow>(`${EXCEPTION_SELECT} WHERE e.id = $1`, [id]);
+    return toException(rows[0] as ExceptionRow);
+  });
+}
+
+// ---- audit log (read) ----------------------------------------------------------------------
+
+interface AuditRow extends KeysetRow {
+  actor_type: 'owner' | 'reviewer' | 'automation' | 'operator_agent' | 'system' | 'provider';
+  actor_id: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  market: MarketCode | null;
+  trace_id: string | null;
+  details: Record<string, unknown>;
+  created_at: Date;
+}
+
+const AUDIT_KEYSET = { sort: 'a.created_at', sortType: 'timestamptz', id: 'a.id' } as const;
+
+export async function listAuditLogs(
+  db: Queryable,
+  query: {
+    resourceType?: string | undefined;
+    resourceId?: string | undefined;
+    since?: string | undefined;
+  },
+  page: PageRequest,
+) {
+  const filter = new SqlFilter()
+    .whereIf(query.resourceType, 'a.resource_type = ?')
+    .whereIf(query.resourceId, 'a.resource_id = ?')
+    .whereIf(query.since, 'a.created_at >= ?::timestamptz');
+  const tail = keyset(filter, page, AUDIT_KEYSET);
+  const { rows } = await db.query<AuditRow>(
+    `SELECT a.*, m.code AS market, ${sortKey(AUDIT_KEYSET)} FROM audit_logs a LEFT JOIN markets m ON m.id = a.market_id
+      ${filter.toSql()} ${tail}`,
+    filter.params,
+  );
+  return toPage(rows, page, (r) => ({
+    id: r.id,
+    actorType: r.actor_type,
+    actorId: r.actor_id,
+    action: r.action,
+    resourceType: r.resource_type,
+    resourceId: r.resource_id,
+    market: r.market,
+    traceId: r.trace_id,
+    details: r.details,
+    createdAt: isoRequired(r.created_at),
+  }));
+}

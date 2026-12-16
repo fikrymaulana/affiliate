@@ -9,6 +9,7 @@ import {
   migrationStatus,
   parseApiKey,
   PgApiClientStore,
+  readMigrations,
   runMigrations,
 } from '../src/index.js';
 import { createTestDatabase, type TestDatabase } from '../src/testing.js';
@@ -30,12 +31,9 @@ describe('migration runner (PostgreSQL)', () => {
 
   it('applies every migration to an empty database', async () => {
     const applied = await runMigrations(db.pool, defaultMigrationsDir());
-    expect(applied).toEqual([
-      '001_initial_schema.sql',
-      '002_operations_analytics.sql',
-      '003_publication_account_fk.sql',
-      '004_schema_reconciliation.sql',
-    ]);
+    const expected = (await readMigrations(defaultMigrationsDir())).map((file) => file.name);
+    expect(expected.length).toBeGreaterThanOrEqual(5);
+    expect(applied).toEqual(expected);
     const { rows } = await db.pool.query<{ code: string }>('SELECT code FROM markets ORDER BY code');
     expect(rows.map((row) => row.code)).toEqual(['ID', 'US']);
   });
@@ -89,9 +87,10 @@ describe('concurrent migration runners', () => {
       runMigrations(db.pool, defaultMigrationsDir()),
       runMigrations(db.pool, defaultMigrationsDir()),
     ]);
-    expect([...a, ...b].sort()).toHaveLength(4);
+    const total = (await readMigrations(defaultMigrationsDir())).length;
+    expect([...a, ...b].sort()).toHaveLength(total);
     const { rows } = await db.pool.query('SELECT name FROM schema_migrations');
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(total);
   });
 });
 

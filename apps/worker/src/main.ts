@@ -3,6 +3,7 @@ import { describeConfig, loadConfig, loadDotEnv } from '@autopilot/config';
 import { createPool, getEffectiveSwitches } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
 import { createRedis } from '@autopilot/queue';
+import { startOutboxRelay } from './outbox-relay.js';
 
 loadDotEnv();
 const config = loadConfig();
@@ -12,6 +13,7 @@ const connection = createRedis(config.redis, { forWorker: true });
 
 // Queue workers are registered here from Phase 3 onwards via createGuardedWorker().
 const workers: Worker[] = [];
+const relay = startOutboxRelay({ pool, connection, logger });
 
 logger.info({ config: describeConfig(config) }, 'starting worker');
 const switches = await getEffectiveSwitches(pool);
@@ -23,6 +25,7 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, 'shutting down');
+  await relay.stop();
   await Promise.allSettled(workers.map((worker) => worker.close()));
   await Promise.allSettled([pool.end(), connection.quit()]);
 }

@@ -44,6 +44,7 @@ describe('repository migrations', () => {
       '002_operations_analytics.sql',
       '003_publication_account_fk.sql',
       '004_schema_reconciliation.sql',
+      '005_phase2_operations.sql',
     ]);
     for (const file of files) expect(file.sha256).toMatch(/^[a-f0-9]{64}$/);
   });

@@ -1,4 +1,4 @@
-import type { Pool } from './pool.js';
+import type { Queryable } from './sql.js';
 
 export interface SwitchRow {
   scope: 'global' | 'market' | 'account';
@@ -29,10 +29,10 @@ export interface SwitchScope {
 }
 
 export async function getEffectiveSwitches(
-  pool: Pool,
+  db: Queryable,
   scope: SwitchScope = {},
 ): Promise<EffectiveSwitches> {
-  const { rows } = await pool.query<SwitchRow>(
+  const { rows } = await db.query<SwitchRow>(
     `SELECT scope, jobs_enabled, publishing_enabled
        FROM control_switches
       WHERE scope = 'global'

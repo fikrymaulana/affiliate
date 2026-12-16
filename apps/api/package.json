@@ -17,6 +17,7 @@
     "@autopilot/contracts": "workspace:*",
     "@autopilot/database": "workspace:*",
     "@autopilot/observability": "workspace:*",
-    "@autopilot/queue": "workspace:*"
+    "@autopilot/queue": "workspace:*",
+    "@autopilot/domain": "workspace:*"
   }
 }

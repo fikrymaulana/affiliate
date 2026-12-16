@@ -105,6 +105,36 @@ As specified, plus:
   - each D-2 duplicate rejection
   - idempotent replay
 
+**Status (2026-12-16): done.**
+- [x] New `packages/domain`: data access plus business rules per aggregate, reused by the worker in later phases.
+- [x] 45 API operations implemented. The remaining 13 belong to later phases:
+  - imports → Phase 3
+  - score, plan and job status → Phase 4
+  - render and compliance run → Phase 5
+  - execute, reconcile, creator-action and analytics summary → Phase 6
+  - report generation → Phase 7
+
+  A test fails if a spec operation is neither implemented nor on that list.
+- [x] Every route's roles equal the operation's `x-roles`, enforced by test. `operator_agent` has no write route.
+- [x] Every response in the integration suite is validated against `openapi.yaml` with Ajv (JSON Schema 2020-12), including the status code.
+  - That caught two spec gaps, fixed in **OpenAPI 1.1.1**: 41 operations were missing their `400`, and `PATCH /exceptions/{id}` was missing its `409`.
+- [x] Idempotency on every write:
+  - keys scoped per API client and route, with a canonical body hash
+  - 2xx/4xx stored for 24 h and replayed with `idempotent-replayed: true`
+  - a different body under the same key → 409
+  - a 5xx releases the key
+  - an abandoned claim can be retaken after 5 minutes
+- [x] Cross-market guard in the service layer (clear 400 codes) *and* in DB composite FKs, which map to `INVALID_REFERENCE`. Currency checked in the service and by the DB trigger.
+- [x] Keyset pagination. Cursors keep microsecond precision; a millisecond `Date` cursor would skip rows.
+- [x] Append-only observations. The product head only takes the newest facts, so backfilled older evidence doesn't overwrite them.
+- [x] State machines: campaign (activation needs a selected, eligible product), content (compliance-relevant edits reset compliance and approval), publication (cancel only before submission), exception (forward only).
+- [x] Optimistic concurrency (`version`) on accounts, campaigns, content and control switches.
+- [x] Audit row written in the same transaction for every sensitive change.
+- [x] Transactional outbox plus relay in the worker. The event ID is the BullMQ job ID, so redelivery after a crash doesn't duplicate jobs. Failures back off exponentially.
+- [x] Migration 005 (outbox retries, run job ID, pagination indexes).
+- [x] 190 unit and 78 integration tests pass. An end-to-end smoke test of the built API and worker passed against a throwaway database.
+- Deferred to Phase 5: seeding compliance policies, because the rule format is defined by the rules engine.
+
 ### Phase 3: Provider adapter framework (`claude-code/03`)
 - Interfaces: Affiliate, Publishing, Analytics, Media, **ContentGeneration**.
 - Mocks are deterministic, seeded, and declare `provider="mock"`. They can be configured to return each failure class: unauthorized, unsupported, rate-limited, transient, uncertain.

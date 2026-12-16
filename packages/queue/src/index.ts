@@ -3,6 +3,11 @@ import { Redis } from 'ioredis';
 import type { RedisConfig } from '@autopilot/config';
 import type { Logger } from '@autopilot/observability';
 
+/** BullMQ queue names. Processors are registered for them from Phase 3 onwards. */
+export const QUEUES = {
+  agentRuns: 'agent-runs',
+} as const;
+
 export interface RedisConnectionOptions {
   /** BullMQ workers need blocking commands to retry indefinitely. */
   forWorker?: boolean;

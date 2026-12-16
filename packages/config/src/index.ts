@@ -22,6 +22,13 @@ const EnvSchema = z.object({
   REDIS_PASSWORD: z.string().min(1),
 
   PUBLISH_MODE: z.enum(['disabled', 'draft', 'direct']).default('disabled'),
+  /** A product whose latest evidence is older than this is not fresh (excluded from selection). */
+  PRODUCT_FRESHNESS_HOURS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 90)
+    .default(72),
 });
 
 export type PublishMode = z.infer<typeof EnvSchema>['PUBLISH_MODE'];
@@ -47,6 +54,7 @@ export interface AppConfig {
   postgres: PostgresConfig;
   redis: RedisConfig;
   publishMode: PublishMode;
+  productFreshnessHours: number;
 }
 
 export class ConfigError extends Error {
@@ -84,6 +92,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     redis: { host: e.REDIS_HOST, port: e.REDIS_PORT, password: e.REDIS_PASSWORD },
     publishMode: e.PUBLISH_MODE,
+    productFreshnessHours: e.PRODUCT_FRESHNESS_HOURS,
   };
 }
 

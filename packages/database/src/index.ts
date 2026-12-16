@@ -11,6 +11,16 @@ export {
   runMigrations,
 } from './migrator.js';
 export type { MigrationFile, MigrationStatus } from './migrator.js';
+export {
+  decodeCursor,
+  encodeCursor,
+  keyset,
+  sortKey,
+  SqlFilter,
+  toPage,
+  withTransaction,
+} from './sql.js';
+export type { KeysetOptions, KeysetRow, Page, PageRequest, Queryable } from './sql.js';
 export { combineSwitches, getEffectiveSwitches } from './control-switches.js';
 export type { EffectiveSwitches, SwitchRow, SwitchScope } from './control-switches.js';
 export {

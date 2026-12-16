@@ -14,6 +14,7 @@
     "@autopilot/database": "workspace:*",
     "@autopilot/observability": "workspace:*",
     "@autopilot/queue": "workspace:*",
-    "ioredis": "6.1.0"
+    "ioredis": "6.1.0",
+    "@autopilot/domain": "workspace:*"
   }
 }

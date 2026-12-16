@@ -19,6 +19,9 @@
     },
     {
       "path": "../../packages/queue/tsconfig.build.json"
+    },
+    {
+      "path": "../../packages/domain/tsconfig.build.json"
     }
   ]
 }

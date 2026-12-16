@@ -11,6 +11,24 @@ export const ErrorBody = z.object({
 });
 export type ErrorBody = z.infer<typeof ErrorBody>;
 
+export const GateName = z.enum([
+  'publish_mode',
+  'control_switch',
+  'account_authorization',
+  'capability',
+  'compliance',
+  'creator_consent',
+  'app_audit',
+  'rate_limit',
+  'idempotency',
+  'mock_provider_in_production',
+]);
+
+export const GateDenied = ErrorBody.extend({
+  effectiveMode: z.enum(['disabled', 'draft', 'direct']).optional(),
+  reasons: z.array(z.object({ gate: GateName, detail: z.string() })).min(1),
+});
+
 export const Health = z.object({
   status: z.enum(['ok', 'degraded']),
   timestamp: z.iso.datetime(),

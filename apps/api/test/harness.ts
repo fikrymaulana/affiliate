@@ -1,0 +1,90 @@
+import type { OutgoingHttpHeaders } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { PgApiClientStore, type ApiClientRole } from '@autopilot/database';
+import { createTestDatabase, type TestDatabase } from '@autopilot/database/testing';
+import { buildApp } from '../src/app.js';
+import { captureLogger } from './helpers.js';
+import { validateResponse } from './spec.js';
+
+export interface CallOptions {
+  body?: unknown;
+  /** Explicit Idempotency-Key. Writes get a fresh random key when omitted; `null` sends none. */
+  idempotencyKey?: string | null;
+}
+
+export interface CallResult<T = Record<string, unknown>> {
+  status: number;
+  body: T;
+  headers: OutgoingHttpHeaders;
+}
+
+export interface Harness {
+  db: TestDatabase;
+  app: FastifyInstance;
+  logs: string[];
+  /** Calls the API as a role. Every response is validated against openapi.yaml. */
+  call<T = Record<string, unknown>>(
+    role: ApiClientRole,
+    method: string,
+    url: string,
+    options?: CallOptions,
+  ): Promise<CallResult<T>>;
+  close(): Promise<void>;
+}
+
+/** The most recent unhandled server error in the captured log, to explain a 500 in a test. */
+function serverError(lines: string[]): string {
+  const line = [...lines].reverse().find((l) => l.includes('"unhandled error"'));
+  if (!line) return '';
+  const err = (JSON.parse(line) as { err?: { message?: string } }).err;
+  return `\nserver error: ${err?.message ?? line}`;
+}
+
+/** A migrated database, the full API and one API key per role. */
+export async function createHarness(): Promise<Harness> {
+  const db = await createTestDatabase({ migrate: true });
+  const store = new PgApiClientStore(db.pool);
+  const keys = {} as Record<ApiClientRole, string>;
+  for (const role of ['owner', 'reviewer', 'automation', 'operator_agent'] as const) {
+    keys[role] = (await store.create(`${role}-test`, role)).key;
+  }
+  const { lines, logger } = captureLogger();
+  const app = await buildApp({
+    logger,
+    apiClients: store,
+    health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
+    domain: { pool: db.pool, settings: { catalog: { freshnessHours: 72 } } },
+  });
+  await app.ready();
+
+  return {
+    db,
+    app,
+    logs: lines,
+    async call<T>(role: ApiClientRole, method: string, url: string, options: CallOptions = {}) {
+      const headers: Record<string, string> = { authorization: `Bearer ${keys[role]}` };
+      if (method !== 'GET' && options.idempotencyKey !== null) {
+        headers['idempotency-key'] = options.idempotencyKey ?? `test-${randomUUID()}`;
+      }
+      const res = await app.inject({
+        method: method as 'GET',
+        url,
+        headers,
+        ...(options.body !== undefined ? { payload: options.body as Record<string, unknown> } : {}),
+      });
+      const body = res.body ? res.json<T>() : ({} as T);
+      const problems = validateResponse(method, url, res.statusCode, body);
+      if (problems.length) {
+        throw new Error(
+          `${method} ${url} → ${res.statusCode} violates openapi.yaml:\n  ${problems.join('\n  ')}\nbody: ${res.body}${serverError(lines)}`,
+        );
+      }
+      return { status: res.statusCode, body, headers: res.headers };
+    },
+    async close() {
+      await app.close();
+      await db.drop();
+    },
+  };
+}

@@ -14,6 +14,7 @@ const app = await buildApp({
   logger,
   apiClients: new PgApiClientStore(pool),
   health: { database: () => pingDatabase(pool), redis: () => pingRedis(redis) },
+  domain: { pool, settings: { catalog: { freshnessHours: config.productFreshnessHours } } },
 });
 
 let shuttingDown = false;

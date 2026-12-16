@@ -21,6 +21,7 @@ Never edit a migration that may already have been applied anywhere. Add a new on
 | `002_operations_analytics.sql` | Analytics, agent runs, compliance, audit, idempotency, outbox, capabilities |
 | `003_publication_account_fk.sql` | Adds an FK that 001 already declared; the duplicate is dropped in 004 |
 | `004_schema_reconciliation.sql` | Phase 0 audit fixes (D-1 … D-21) plus owner imports, control switches and draft publication states |
+| `005_phase2_operations.sql` | Outbox retry/backoff columns, agent run job ID and creator, exception resolution note, pagination indexes, seed niche rationale |
 
 ## Invariants enforced by the schema (after 004)
 

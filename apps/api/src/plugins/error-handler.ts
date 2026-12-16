@@ -4,6 +4,92 @@ import { ZodError } from 'zod';
 import type { ErrorBody } from '@autopilot/contracts';
 import { isAppError } from '@autopilot/observability';
 
+interface PgError extends Error {
+  code: string;
+  constraint?: string;
+  severity?: string;
+}
+
+function isPgError(error: unknown): error is PgError {
+  return (
+    error instanceof Error &&
+    typeof (error as PgError).code === 'string' &&
+    /^[0-9A-Z]{5}$/.test((error as PgError).code) &&
+    typeof (error as PgError).severity === 'string'
+  );
+}
+
+/**
+ * Maps integrity errors raised by PostgreSQL (unique, foreign-key, check constraints and the
+ * market-currency trigger) to client errors. Only constraint names are exposed, never SQL.
+ */
+export function mapDatabaseError(error: unknown): {
+  status: number;
+  code: string;
+  message: string;
+  retryable: boolean;
+  details?: Record<string, unknown>;
+} | null {
+  if (!isPgError(error)) return null;
+  const details = error.constraint ? { constraint: error.constraint } : undefined;
+  switch (error.code) {
+    case '23505':
+      return {
+        status: 409,
+        code: 'DUPLICATE',
+        message: 'A resource with the same unique key already exists.',
+        retryable: false,
+        ...(details && { details }),
+      };
+    case '23503':
+      return {
+        status: 400,
+        code: 'INVALID_REFERENCE',
+        message:
+          'A referenced resource does not exist or belongs to a different market or account.',
+        retryable: false,
+        ...(details && { details }),
+      };
+    case '23514':
+      return {
+        status: 400,
+        code: 'CONSTRAINT_VIOLATION',
+        // The currency trigger's own message is safe and specific; generic CHECK messages are not shown.
+        message: error.constraint
+          ? `The request violates constraint ${error.constraint}.`
+          : error.message,
+        retryable: false,
+        ...(details && { details }),
+      };
+    case '23502':
+      return {
+        status: 400,
+        code: 'CONSTRAINT_VIOLATION',
+        message: 'A required value is missing.',
+        retryable: false,
+      };
+    case '22P02':
+    case '22007':
+    case '22008':
+      return {
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'A value has an invalid format.',
+        retryable: false,
+      };
+    case '40001':
+    case '40P01':
+      return {
+        status: 409,
+        code: 'CONCURRENT_UPDATE',
+        message: 'The request conflicted with a concurrent update; retry it.',
+        retryable: true,
+      };
+    default:
+      return null;
+  }
+}
+
 function send(
   reply: FastifyReply,
   request: FastifyRequest,
@@ -43,6 +129,20 @@ export const errorHandler = fp((app: FastifyInstance) => {
         message: 'The request is invalid.',
         retryable: false,
         details: { issues },
+      });
+    }
+
+    const database = mapDatabaseError(error);
+    if (database) {
+      request.log.info(
+        { code: database.code, sqlState: (error as PgError).code },
+        'database constraint rejected request',
+      );
+      return send(reply, request, database.status, {
+        code: database.code,
+        message: database.message,
+        retryable: database.retryable,
+        ...(database.details ? { details: database.details } : {}),
       });
     }
 

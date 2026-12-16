@@ -1,17 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import type { ApiClientStore } from '@autopilot/database';
+import type { ApiClientStore, Pool } from '@autopilot/database';
 import type { Logger } from '@autopilot/observability';
 import './types.js';
 import { auth } from './plugins/auth.js';
 import { errorHandler } from './plugins/error-handler.js';
+import { idempotency } from './plugins/idempotency.js';
+import type { RegisteredRoute } from './route.js';
+import { catalogRoutes } from './routes/catalog.js';
+import { configRoutes } from './routes/config.js';
+import { contentRoutes } from './routes/content.js';
 import { healthRoutes, type HealthChecks } from './routes/health.js';
+import { routeKit, type DomainSettings } from './routes/kit.js';
+import { operationsRoutes } from './routes/operations.js';
+import { publishingRoutes } from './routes/publishing.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Domain routes with their roles, for contract tests against openapi.yaml. */
+    registeredRoutes: RegisteredRoute[];
+  }
+}
 
 export interface AppDependencies {
   logger: Logger;
   apiClients: ApiClientStore;
   health: HealthChecks;
-  /** Extra routes registered under /v1 (used by tests and later phases). */
+  /** Database access for the domain API. Without it only /v1/health (and `routes`) exist. */
+  domain?: { pool: Pool; settings: DomainSettings };
+  /** Extra routes registered under /v1 (used by tests). */
   routes?: (app: FastifyInstance) => void | Promise<void>;
 }
 
@@ -32,15 +49,27 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     bodyLimit: 1_048_576,
   });
 
+  const registry: RegisteredRoute[] = [];
+  app.decorate('registeredRoutes', registry);
+
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
   });
 
   await app.register(errorHandler);
   await app.register(auth, { store: deps.apiClients });
+  if (deps.domain) await app.register(idempotency, { pool: deps.domain.pool });
   await app.register(
     async (v1) => {
       healthRoutes(v1, deps.health);
+      if (deps.domain) {
+        const kit = routeKit(v1, deps.domain.pool, registry, deps.domain.settings);
+        configRoutes(kit);
+        catalogRoutes(kit);
+        contentRoutes(kit);
+        publishingRoutes(kit);
+        operationsRoutes(kit);
+      }
       await deps.routes?.(v1);
     },
     { prefix: '/v1' },
