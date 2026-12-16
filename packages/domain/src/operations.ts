@@ -66,6 +66,20 @@ const toRun = (r: RunRow): AgentRun => ({
 const RUN_KEYSET = { sort: 'r.created_at', sortType: 'timestamptz', id: 'r.id' } as const;
 const RUN_SELECT = `SELECT r.*, m.code AS market, ${sortKey(RUN_KEYSET)} FROM agent_runs r LEFT JOIN markets m ON m.id = r.market_id`;
 
+/**
+ * Workflows a worker can execute, and the phase that adds the others. Starting one that has not
+ * shipped is refused instead of queueing a run nothing will pick up.
+ */
+export const WORKFLOW_AVAILABILITY: Record<AgentRun['workflow'], true | string> = {
+  'product-discovery': true,
+  'product-scoring': true,
+  'campaign-planning': true,
+  'content-production': 'Phase 5',
+  'publication-monitor': 'Phase 7',
+  'analytics-ingestion': 'Phase 6',
+  'optimization-report': 'Phase 7',
+};
+
 /** Queue event that asks a worker to execute an agent run. */
 export const AGENT_RUN_REQUESTED = 'agent_run.requested';
 
@@ -125,6 +139,13 @@ export async function startRun(
   input: z.infer<typeof AgentRunInput>,
 ): Promise<AgentRun> {
   return withTransaction(ctx.pool, async (tx) => {
+    const availability = WORKFLOW_AVAILABILITY[input.workflow];
+    if (availability !== true) {
+      throw conflict(
+        'WORKFLOW_NOT_AVAILABLE',
+        `Workflow ${input.workflow} is not available yet (${availability}).`,
+      );
+    }
     const market = await findMarket(tx, input.market);
     if (!market.isActive) throw conflict('MARKET_INACTIVE', `Market ${market.code} is not active.`);
     const switches = await getEffectiveSwitches(tx, { marketId: market.id });
@@ -408,4 +429,42 @@ export async function listAuditLogs(
     details: r.details,
     createdAt: isoRequired(r.created_at),
   }));
+}
+
+/** Queues scoring of one product; the score is computed by a worker. */
+export async function requestProductScoring(
+  ctx: DomainContext,
+  productId: string,
+  options: { modelVersion?: string | undefined; campaignId?: string | undefined },
+) {
+  const { rows } = await (ctx.pool as Queryable).query<{ market: MarketCode }>(
+    'SELECT m.code AS market FROM products p JOIN markets m ON m.id = p.market_id WHERE p.id = $1',
+    [productId],
+  );
+  if (!rows[0]) throw notFound('Product');
+  const run = await startRun(ctx, {
+    workflow: 'product-scoring',
+    market: rows[0].market,
+    input: { productIds: [productId], ...options },
+  });
+  return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
+}
+
+/** Queues campaign planning; the proposals are written by a worker. */
+export async function requestCampaignPlan(
+  ctx: DomainContext,
+  campaignId: string,
+  options: Record<string, unknown>,
+) {
+  const { rows } = await (ctx.pool as Queryable).query<{ market: MarketCode }>(
+    'SELECT m.code AS market FROM campaigns c JOIN markets m ON m.id = c.market_id WHERE c.id = $1',
+    [campaignId],
+  );
+  if (!rows[0]) throw notFound('Campaign');
+  const run = await startRun(ctx, {
+    workflow: 'campaign-planning',
+    market: rows[0].market,
+    input: { campaignId, options },
+  });
+  return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
 }

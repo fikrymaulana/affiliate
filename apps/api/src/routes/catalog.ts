@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  JobAccepted,
   MarketCode,
   Product,
   ProductLifecycleStatus,
@@ -14,7 +15,7 @@ import * as domain from '@autopilot/domain';
 import { idParam, pageQuery } from '../route.js';
 import { READ_ALL, type RouteKit } from './kit.js';
 
-export function catalogRoutes({ route, pool, settings }: RouteKit): void {
+export function catalogRoutes({ route, pool }: RouteKit): void {
   route({
     method: 'GET',
     url: '/products',
@@ -27,7 +28,7 @@ export function catalogRoutes({ route, pool, settings }: RouteKit): void {
       ...pageQuery,
     }),
     response: ProductPage,
-    handler: ({ query }) => domain.listProducts(pool, settings.catalog, query, query),
+    handler: ({ query }) => domain.listProducts(pool, query, query),
   });
 
   route({
@@ -37,7 +38,7 @@ export function catalogRoutes({ route, pool, settings }: RouteKit): void {
     body: ProductObservationInput,
     response: Product,
     status: 201,
-    handler: ({ domain: ctx, body }) => domain.recordObservation(ctx, settings.catalog, body),
+    handler: ({ domain: ctx, body }) => domain.recordObservation(ctx, body),
   });
 
   route({
@@ -46,7 +47,19 @@ export function catalogRoutes({ route, pool, settings }: RouteKit): void {
     roles: READ_ALL,
     params: idParam('productId'),
     response: Product,
-    handler: ({ params }) => domain.getProduct(pool, settings.catalog, params.productId),
+    handler: ({ params }) => domain.getProduct(pool, params.productId),
+  });
+
+  route({
+    method: 'POST',
+    url: '/products/:productId/score',
+    roles: ['owner', 'reviewer', 'automation'],
+    params: idParam('productId'),
+    body: z.object({ modelVersion: z.string().min(1).optional(), campaignId: z.uuid().optional() }),
+    response: JobAccepted,
+    status: 202,
+    handler: ({ domain: ctx, params, body }) =>
+      domain.requestProductScoring(ctx, params.productId, body),
   });
 
   route({

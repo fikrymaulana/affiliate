@@ -22,13 +22,8 @@ const EnvSchema = z.object({
   REDIS_PASSWORD: z.string().min(1),
 
   PUBLISH_MODE: z.enum(['disabled', 'draft', 'direct']).default('disabled'),
-  /** A product whose latest evidence is older than this is not fresh (excluded from selection). */
-  PRODUCT_FRESHNESS_HOURS: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(24 * 90)
-    .default(72),
+  /** Products fetched per pull provider per discovery run. */
+  DISCOVERY_MAX_PRODUCTS: z.coerce.number().int().min(1).max(1000).default(100),
   /** Local evidence and secret storage. Defaults to <repo>/.data. */
   DATA_DIR: z.string().min(1).optional(),
   /** Mock providers; default on outside production. Refused in production. */
@@ -60,8 +55,8 @@ export interface AppConfig {
   postgres: PostgresConfig;
   redis: RedisConfig;
   publishMode: PublishMode;
-  productFreshnessHours: number;
   dataDir: string;
+  discoveryMaxProducts: number;
   mockProviders: boolean;
   secretsEncryptionKey: string | undefined;
 }
@@ -106,9 +101,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     redis: { host: e.REDIS_HOST, port: e.REDIS_PORT, password: e.REDIS_PASSWORD },
     publishMode: e.PUBLISH_MODE,
-    productFreshnessHours: e.PRODUCT_FRESHNESS_HOURS,
     dataDir: e.DATA_DIR ?? join(findRepoRoot(), '.data'),
     mockProviders,
+    discoveryMaxProducts: e.DISCOVERY_MAX_PRODUCTS,
     secretsEncryptionKey: e.SECRETS_ENCRYPTION_KEY,
   };
 }

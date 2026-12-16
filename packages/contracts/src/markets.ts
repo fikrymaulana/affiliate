@@ -17,6 +17,7 @@ export const Market = z.object({
   locale: z.string(),
   timezone: z.string(),
   isActive: z.boolean(),
+  freshnessHours: z.number().int().min(1).max(2160),
 });
 export type Market = z.infer<typeof Market>;
 export const MarketPage = page(Market);
@@ -35,7 +36,11 @@ export const TimeZone = z.string().refine(
 );
 
 export const MarketUpdate = z
-  .object({ isActive: z.boolean().optional(), timezone: TimeZone.optional() })
+  .object({
+    isActive: z.boolean().optional(),
+    timezone: TimeZone.optional(),
+    freshnessHours: z.number().int().min(1).max(2160).optional(),
+  })
   .refine((value) => Object.keys(value).length > 0, { message: 'at least one field is required' });
 
 export const AccountInput = z.object({

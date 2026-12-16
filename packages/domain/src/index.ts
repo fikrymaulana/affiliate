@@ -8,3 +8,6 @@ export * from './publishing.js';
 export * from './operations.js';
 export * from './csv.js';
 export * from './imports.js';
+export * from './scoring.js';
+export * from './planning.js';
+export * from './runs.js';

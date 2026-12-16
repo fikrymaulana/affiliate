@@ -36,7 +36,7 @@ export function importRoutes({ route, pool, settings }: RouteKit): void {
     handler: async ({ domain: ctx, query, body }) => {
       const { batch, created } = await domain.importData(
         { ...ctx, pool },
-        { blobs: settings.blobs, catalog: settings.catalog },
+        { blobs: settings.blobs },
         { market: query.market, kind: query.kind, sourceName: query.sourceName, body },
       );
       return { ...batch, created };

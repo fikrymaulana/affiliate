@@ -241,6 +241,9 @@ importers:
       '@autopilot/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@autopilot/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@autopilot/database':
         specifier: workspace:*
         version: link:../../packages/database

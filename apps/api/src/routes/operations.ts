@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  Job,
   AgentRun,
   AgentRunDetail,
   AgentRunInput,
@@ -53,6 +54,15 @@ export function operationsRoutes({ route, pool }: RouteKit): void {
     params: idParam('runId'),
     response: AgentRunDetail,
     handler: ({ params }) => domain.getRun(pool, params.runId),
+  });
+
+  route({
+    method: 'GET',
+    url: '/jobs/:jobId',
+    roles: READ_ALL,
+    params: z.object({ jobId: z.string().min(1).max(255) }),
+    response: Job,
+    handler: ({ params }) => domain.getJob(pool, params.jobId),
   });
 
   route({

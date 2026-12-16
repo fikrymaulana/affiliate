@@ -49,6 +49,12 @@ export const Campaign = z.object({
 export type Campaign = z.infer<typeof Campaign>;
 export const CampaignPage = page(Campaign);
 
+export const CampaignPlanInput = z.object({
+  maxProducts: z.number().int().min(1).max(50).default(10),
+  minConfidence: z.number().min(0).max(100).default(40),
+  maxPerNiche: z.number().int().min(1).max(50).default(3),
+});
+
 export const CampaignProductInput = z.object({
   productId: Uuid,
   productScoreId: Uuid.optional(),

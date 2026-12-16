@@ -1,7 +1,12 @@
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Pool } from '@autopilot/database';
-import { AGENT_RUN_REQUESTED, relayOutbox, type PendingEvent } from '@autopilot/domain';
+import {
+  AGENT_RUN_REQUESTED,
+  relayOutbox,
+  RUN_JOB_ATTEMPTS,
+  type PendingEvent,
+} from '@autopilot/domain';
 import type { Logger } from '@autopilot/observability';
 import { QUEUES } from '@autopilot/queue';
 
@@ -45,7 +50,7 @@ export function startOutboxRelay(
     if (!queueName) throw new Error(`no queue is mapped for event type ${event.eventType}`);
     await queueFor(queueName).add(event.eventType, event.payload, {
       jobId: event.id,
-      attempts: 5,
+      attempts: RUN_JOB_ATTEMPTS,
       backoff: { type: 'exponential', delay: 5_000 },
       removeOnComplete: { age: 7 * 24 * 3600 },
       removeOnFail: false,

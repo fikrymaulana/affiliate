@@ -19,7 +19,6 @@ const app = await buildApp({
   domain: {
     pool,
     settings: {
-      catalog: { freshnessHours: config.productFreshnessHours },
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
     },
   },

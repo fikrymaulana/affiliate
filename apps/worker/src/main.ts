@@ -2,8 +2,14 @@ import type { Worker } from 'bullmq';
 import { describeConfig, loadConfig, loadDotEnv } from '@autopilot/config';
 import { createPool, getEffectiveSwitches } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
-import { createProviderRegistry, syncCapabilities } from '@autopilot/providers';
-import { createRedis } from '@autopilot/queue';
+import {
+  createProviderRegistry,
+  syncCapabilities,
+  type CircuitBreaker,
+} from '@autopilot/providers';
+import { createRedis, QUEUES } from '@autopilot/queue';
+import { createGuardedWorker } from './guarded-worker.js';
+import { createRunProcessor } from './runs/processor.js';
 import { startOutboxRelay } from './outbox-relay.js';
 
 const CAPABILITY_SYNC_INTERVAL_MS = 60 * 60 * 1000;
@@ -19,8 +25,19 @@ const providers = createProviderRegistry({
   mockProviders: config.mockProviders,
 });
 
-// Queue workers are registered here from Phase 4 onwards via createGuardedWorker().
-const workers: Worker[] = [];
+const workers: Worker[] = [
+  createGuardedWorker(
+    QUEUES.agentRuns,
+    createRunProcessor({
+      pool,
+      providers,
+      logger,
+      discoveryLimit: config.discoveryMaxProducts,
+      breakers: new Map<string, CircuitBreaker>(),
+    }),
+    { pool, connection, logger },
+  ),
+];
 const relay = startOutboxRelay({ pool, connection, logger });
 
 const syncProviderCapabilities = async () => {

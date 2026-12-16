@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.1.1
+  version: 1.2.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -722,9 +722,14 @@ paths:
       tags: [Campaigns]
       operationId: planCampaign
       x-roles: [owner, reviewer, automation]
-      summary: Generate a proposed product selection and schedule
+      summary: Propose products for the campaign (a person still selects them)
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignPlanInput" }
       responses:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -1772,7 +1777,7 @@ components:
     # ---------------- markets & accounts
     Market:
       type: object
-      required: [id, code, name, currency, locale, timezone, isActive]
+      required: [id, code, name, currency, locale, timezone, isActive, freshnessHours]
       properties:
         id: { type: string, format: uuid }
         code: { $ref: "#/components/schemas/MarketCode" }
@@ -1781,12 +1786,18 @@ components:
         locale: { type: string }
         timezone: { type: string, description: Market default only; accounts carry their own timezone. }
         isActive: { type: boolean }
+        freshnessHours:
+          type: integer
+          minimum: 1
+          maximum: 2160
+          description: Evidence older than this is stale; stale products are not planned and their score confidence is halved.
     MarketUpdate:
       type: object
       minProperties: 1
       properties:
         isActive: { type: boolean }
         timezone: { type: string }
+        freshnessHours: { type: integer, minimum: 1, maximum: 2160 }
     MarketPage:
       type: object
       required: [items, nextCursor]
@@ -2150,6 +2161,12 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Campaign" } }
         nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    CampaignPlanInput:
+      type: object
+      properties:
+        maxProducts: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        minConfidence: { type: number, minimum: 0, maximum: 100, default: 40 }
+        maxPerNiche: { type: integer, minimum: 1, maximum: 50, default: 3 }
     CampaignProductInput:
       type: object
       required: [productId, status, rationale]
@@ -2549,6 +2566,7 @@ components:
     AgentRunInput:
       type: object
       required: [workflow, market]
+      description: Workflows whose implementation has not shipped yet are rejected with 409 WORKFLOW_NOT_AVAILABLE.
       properties:
         workflow: { $ref: "#/components/schemas/WorkflowName" }
         market: { $ref: "#/components/schemas/MarketCode" }

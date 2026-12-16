@@ -204,6 +204,37 @@ As specified, plus:
 
 **Milestone M1 (first vertical slice):** import → score → ranked list per market, visible through the API.
 
+**Status (2026-12-16): done; M1 reached.**
+- [x] Scoring v1 (`docs/SCORING-V1.md`): a pure, deterministic `computeScore` over the latest observation.
+  - Unknown components contribute 0 and reduce confidence.
+  - Stale evidence halves confidence.
+  - Each score row stores its exact inputs and `as_of`; a test recomputes every stored score from them.
+- [x] Per-market freshness window (`markets.freshness_hours`, `PATCH /markets/{code}`), replacing the global `PRODUCT_FRESHNESS_HOURS` setting.
+- [x] Discovery workflow:
+  - pulls from `pull` providers only, so owner imports are never re-ingested as fresh evidence
+  - maps categories to niches and records observations
+  - scores what it found
+  - stops if the market is paused mid-run
+  - uses retries and a circuit breaker per provider
+- [x] Campaign planner:
+  - candidates must be fresh, confident enough, buyable, eligible and in an allowed niche
+  - ranked by total score, with a per-niche cap
+  - writes `proposed` rows with rationales; selection stays human and existing decisions are untouched
+- [x] Worker run processor on the `agent-runs` queue, behind the kill-switch guard:
+  - an idempotent claim, so a redelivered job never re-runs a finished run
+  - retryable failures requeue the run; final failures mark it failed and raise an owner exception
+  - each step is recorded in `agent_actions`
+- [x] `POST /products/{id}/score`, `POST /campaigns/{id}/plan` (optional `CampaignPlanInput`) and `GET /jobs/{jobId}`, which takes its status from the run (`dead_lettered` after 5 attempts).
+  - Workflows that haven't shipped are refused with 409 `WORKFLOW_NOT_AVAILABLE`.
+- [x] OpenAPI **1.2.0** (Market.freshnessHours, CampaignPlanInput). Migration 007.
+- [x] 298 unit and 132 integration tests pass. These include:
+  - identical scores from the same mock seed in two separate databases
+  - repeated ingestion leaving history unchanged
+  - a full run through the outbox and a real BullMQ worker
+
+  The M1 flow was also smoke-tested on the compiled API and worker.
+- For v2: the commission target saturates on high-priced items; demand momentum; sources for demonstration and competition.
+
 ### Phase 5: Content, media & compliance (`claude-code/05`)
 - Content packages via `ContentGenerationProvider`, starting with the mock:
   - Market-specific prompt templates (id-ID, en-US), versioned.

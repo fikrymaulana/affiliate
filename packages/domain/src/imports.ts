@@ -23,7 +23,7 @@ import { isAppError } from '@autopilot/observability';
 import type { BlobStore } from '@autopilot/storage';
 import { recordAudit } from './audit.js';
 import { csvToRecords, normalizeHeader, parseCsv, RowProblem } from './csv.js';
-import { recordObservation, type CatalogSettings } from './products.js';
+import { recordObservation } from './products.js';
 import {
   ingestSnapshot,
   recordCommissionStatement,
@@ -227,12 +227,11 @@ function productKey(row: z.infer<typeof ProductRow>): string {
   return `url:${createHash('sha256').update(url.toString()).digest('hex').slice(0, 24)}`;
 }
 
-function rowHandlers(catalog: CatalogSettings): Record<ImportKind, RowHandler> {
+function rowHandlers(): Record<ImportKind, RowHandler> {
   return {
     products: handler(ProductRow, (row, { ctx, market, batchId }) =>
       recordObservation(
         ctx,
-        catalog,
         {
           ...row,
           market: market.code,
@@ -383,7 +382,7 @@ async function existingBatch(db: Queryable, marketId: string, kind: ImportKind, 
  */
 export async function importData(
   ctx: DomainContext & { pool: Pool },
-  deps: { blobs: BlobStore; catalog: CatalogSettings },
+  deps: { blobs: BlobStore },
   request: ImportRequest,
 ): Promise<{ batch: ImportBatchView; created: boolean }> {
   const isCsv = typeof request.body === 'string';
@@ -450,7 +449,7 @@ export async function importData(
     content,
     isCsv ? 'csv' : 'json',
   );
-  const handle = rowHandlers(deps.catalog)[request.kind];
+  const handle = rowHandlers()[request.kind];
 
   try {
     return await withTransaction(ctx.pool, async (tx) => {

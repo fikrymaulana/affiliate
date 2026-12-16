@@ -65,7 +65,7 @@ export async function createHarness(): Promise<Harness> {
     health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     domain: {
       pool: db.pool,
-      settings: { catalog: { freshnessHours: 72 }, blobs: new LocalFsBlobStore(blobDir) },
+      settings: { blobs: new LocalFsBlobStore(blobDir) },
     },
   });
   await app.ready();

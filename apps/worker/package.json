@@ -17,6 +17,7 @@
     "ioredis": "6.1.0",
     "@autopilot/domain": "workspace:*",
     "@autopilot/providers": "workspace:*",
-    "@autopilot/storage": "workspace:*"
+    "@autopilot/storage": "workspace:*",
+    "@autopilot/contracts": "workspace:*"
   }
 }

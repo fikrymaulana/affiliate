@@ -68,6 +68,8 @@ curl -H "Authorization: Bearer $OWNER_KEY" -H 'Idempotency-Key: import-2026-12-1
   --data-binary @products.csv 'http://127.0.0.1:3000/v1/imports?market=ID&kind=products&sourceName=products.csv'
 ```
 
+Background work (discovery, scoring, planning) runs as agent runs. `POST /v1/agent/runs`, `POST /v1/products/{id}/score` and `POST /v1/campaigns/{id}/plan` return a `jobId`; poll `GET /v1/jobs/{jobId}`. Scoring is described in `docs/SCORING-V1.md`.
+
 Each row is validated against the market; rejected rows are listed in the response with the reason. Product, analytics, order and statement rows need an `observedAt` timestamp. Accepted columns: `IMPORT_COLUMNS` in `packages/domain/src/imports.ts`.
 
 Container images: see the header of `Dockerfile` (`podman build --format docker --target api|worker`).

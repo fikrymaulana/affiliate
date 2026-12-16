@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  CampaignPlanInput,
+  JobAccepted,
   AffiliateLink,
   AffiliateLinkInput,
   AffiliateLinkPage,
@@ -68,6 +70,18 @@ export function contentRoutes({ route, pool }: RouteKit): void {
     body: CampaignUpdate,
     response: Campaign,
     handler: ({ domain: ctx, params, body }) => domain.updateCampaign(ctx, params.campaignId, body),
+  });
+
+  route({
+    method: 'POST',
+    url: '/campaigns/:campaignId/plan',
+    roles: ['owner', 'reviewer', 'automation'],
+    params: idParam('campaignId'),
+    body: CampaignPlanInput,
+    response: JobAccepted,
+    status: 202,
+    handler: ({ domain: ctx, params, body }) =>
+      domain.requestCampaignPlan(ctx, params.campaignId, body),
   });
 
   route({

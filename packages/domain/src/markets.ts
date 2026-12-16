@@ -47,6 +47,7 @@ interface MarketRow {
   locale: string;
   timezone: string;
   is_active: boolean;
+  freshness_hours: number;
 }
 
 const toMarket = (r: MarketRow): Market => ({
@@ -57,6 +58,7 @@ const toMarket = (r: MarketRow): Market => ({
   locale: r.locale,
   timezone: r.timezone,
   isActive: r.is_active,
+  freshnessHours: r.freshness_hours,
 });
 
 export async function listMarkets(db: Queryable): Promise<Page<Market>> {
@@ -72,9 +74,10 @@ export async function updateMarket(
   return withTransaction(ctx.pool, async (tx) => {
     const { rows } = await tx.query<MarketRow>(
       `UPDATE markets
-          SET is_active = COALESCE($2, is_active), timezone = COALESCE($3, timezone)
+          SET is_active = COALESCE($2, is_active), timezone = COALESCE($3, timezone),
+              freshness_hours = COALESCE($4, freshness_hours)
         WHERE code = $1 RETURNING *`,
-      [code, input.isActive ?? null, input.timezone ?? null],
+      [code, input.isActive ?? null, input.timezone ?? null, input.freshnessHours ?? null],
     );
     const row = rows[0];
     if (!row) throw notFound(`Market ${code}`);

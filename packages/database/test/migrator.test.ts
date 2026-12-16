@@ -37,16 +37,13 @@ describe('migrationBody', () => {
 });
 
 describe('repository migrations', () => {
-  it('are all readable and checksummed', async () => {
+  it('are readable, checksummed and numbered contiguously from 001', async () => {
     const files = await readMigrations(defaultMigrationsDir());
-    expect(files.map((file) => file.name)).toEqual([
-      '001_initial_schema.sql',
-      '002_operations_analytics.sql',
-      '003_publication_account_fk.sql',
-      '004_schema_reconciliation.sql',
-      '005_phase2_operations.sql',
-      '006_observation_dedupe.sql',
-    ]);
-    for (const file of files) expect(file.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(files[0]?.name).toBe('001_initial_schema.sql');
+    files.forEach((file, index) => {
+      expect(file.name).toMatch(/^\d{3}_[a-z0-9_]+\.sql$/);
+      expect(Number(file.name.slice(0, 3)), `${file.name} is out of sequence`).toBe(index + 1);
+      expect(file.sha256).toMatch(/^[a-f0-9]{64}$/);
+    });
   });
 });

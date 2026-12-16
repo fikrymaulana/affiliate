@@ -26,10 +26,6 @@ import {
   type DomainContext,
 } from './shared.js';
 
-export interface CatalogSettings {
-  freshnessHours: number;
-}
-
 // ---- observations --------------------------------------------------------------------------
 
 interface ObservationRow extends KeysetRow {
@@ -268,9 +264,12 @@ function jsonDecimal(value: string | number | null): string | null {
 
 const PRODUCT_KEYSET = { sort: 'p.last_seen_at', sortType: 'timestamptz', id: 'p.id' } as const;
 
-function productSelect(freshnessParam: string): string {
+/** Freshness uses each market's own window (markets.freshness_hours). */
+const FRESH = 'p.last_seen_at >= now() - make_interval(hours => m.freshness_hours)';
+
+function productSelect(): string {
   return `SELECT p.*, m.code AS market, ${sortKey(PRODUCT_KEYSET)},
-                 p.last_seen_at >= now() - make_interval(hours => ${freshnessParam}) AS is_fresh,
+                 ${FRESH} AS is_fresh,
                  (SELECT row_to_json(o) FROM product_observations o
                    WHERE o.product_id = p.id ORDER BY o.observed_at DESC, o.id DESC LIMIT 1) AS latest_observation,
                  (SELECT row_to_json(s) FROM (
@@ -281,7 +280,6 @@ function productSelect(freshnessParam: string): string {
 
 export async function listProducts(
   db: Queryable,
-  settings: CatalogSettings,
   query: {
     market?: MarketCode | undefined;
     nicheId?: string | undefined;
@@ -290,35 +288,23 @@ export async function listProducts(
   },
   page: PageRequest,
 ): Promise<Page<Product>> {
-  const filter = new SqlFilter();
-  const freshness = filter.param(settings.freshnessHours);
-  filter
+  const filter = new SqlFilter()
     .whereIf(query.market, 'm.code = ?')
     .whereIf(query.nicheId, 'p.niche_id = ?')
     .whereIf(query.lifecycleStatus, 'p.lifecycle_status = ?');
   if (query.fresh !== undefined) {
-    filter.where(
-      `(p.last_seen_at >= now() - make_interval(hours => ${freshness})) = ?`,
-      query.fresh,
-    );
+    filter.where(`(${FRESH}) = ?`, query.fresh);
   }
   const tail = keyset(filter, page, PRODUCT_KEYSET);
   const { rows } = await db.query<ProductRow>(
-    `${productSelect(freshness)} ${filter.toSql()} ${tail}`,
+    `${productSelect()} ${filter.toSql()} ${tail}`,
     filter.params,
   );
   return toPage(rows, page, toProduct);
 }
 
-export async function getProduct(
-  db: Queryable,
-  settings: CatalogSettings,
-  id: string,
-): Promise<Product> {
-  const { rows } = await db.query<ProductRow>(`${productSelect('$2')} WHERE p.id = $1`, [
-    id,
-    settings.freshnessHours,
-  ]);
+export async function getProduct(db: Queryable, id: string): Promise<Product> {
+  const { rows } = await db.query<ProductRow>(`${productSelect()} WHERE p.id = $1`, [id]);
   if (!rows[0]) throw notFound('Product');
   return toProduct(rows[0]);
 }
@@ -335,7 +321,6 @@ async function assertProductExists(db: Queryable, id: string): Promise<void> {
  */
 export async function recordObservation(
   ctx: DomainContext,
-  settings: CatalogSettings,
   input: ProductObservationInput,
   options: { importBatchId?: string } = {},
 ): Promise<Product> {
@@ -426,6 +411,6 @@ export async function recordObservation(
         observedAt,
       ],
     );
-    return getProduct(tx, settings, productId);
+    return getProduct(tx, productId);
   });
 }

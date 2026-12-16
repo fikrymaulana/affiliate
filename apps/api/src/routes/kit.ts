@@ -2,14 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import type { ApiRole } from '@autopilot/contracts';
 import type { Pool } from '@autopilot/database';
-import type { CatalogSettings } from '@autopilot/domain';
 import type { BlobStore } from '@autopilot/storage';
 import { defineRoute, type RegisteredRoute, type RouteSpec } from '../route.js';
 
 export const READ_ALL: readonly ApiRole[] = ['owner', 'reviewer', 'automation', 'operator_agent'];
 
 export interface DomainSettings {
-  catalog: CatalogSettings;
   /** Where import files are kept as evidence. */
   blobs: BlobStore;
 }

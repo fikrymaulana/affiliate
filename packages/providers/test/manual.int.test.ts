@@ -19,7 +19,6 @@ import {
 } from '../src/index.js';
 import { affiliateProviderContract, analyticsProviderContract } from '../src/testing/index.js';
 
-const catalog = { freshnessHours: 72 };
 let shared: Promise<{ db: TestDatabase; accountId: string }> | undefined;
 
 /** One migrated database with owner-imported data, created on first use. */
@@ -29,7 +28,7 @@ function fixture() {
     const ctx: DomainContext = { pool: db.pool, actor: SYSTEM_ACTOR };
     for (const market of ['ID', 'US'] as const) {
       for (let i = 0; i < 7; i += 1) {
-        await recordObservation(ctx, catalog, {
+        await recordObservation(ctx, {
           market,
           provider: 'manual',
           externalProductId: `exp-${market}-${i}`,
