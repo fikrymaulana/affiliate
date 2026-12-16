@@ -68,8 +68,31 @@ As specified, plus:
 - Migrations 001–003 apply to an empty DB.
 - A log-redaction test proves `Authorization`, tokens and `*_SECRET*` values never appear in logs.
 
+**Status (2026-12-16): done.**
+- [x] pnpm 12 workspace with packages `config`, `contracts`, `database`, `observability`, `queue` and apps `api`, `worker`. TypeScript 6.0 strict, plus `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`.
+- [x] Supply-chain settings in `pnpm-workspace.yaml`:
+  - `minimumReleaseAge` of 14 days. Every dependency is pinned to an exact version.
+  - Dependency install scripts denied (`allowBuilds`).
+- [x] **Deviation from the recommendation above: a small in-repo migration runner instead of `node-pg-migrate`.**
+  - Why: the existing files carry their own `BEGIN;`/`COMMIT;`, which would end node-pg-migrate's per-migration transaction early and leave the ledger write outside it.
+  - What it does: the runner strips the outer wrapper so file and ledger row commit together. It also adds SHA-256 tamper detection and an advisory lock. See `database/README.md`.
+- [x] Migrations 001–004 apply to an empty database, both through `pnpm db:migrate` and from the container image.
+- [x] `GET /v1/health` checks Postgres and Redis and returns 503 `degraded` on failure.
+- [x] Request IDs: a caller's `x-request-id` is accepted only if log-safe, then echoed back and logged as `correlationId`.
+- [x] Every error leaves in the OpenAPI `Error` shape. Unexpected errors are reported as `INTERNAL_ERROR` without internals.
+- [x] Auth (A-3): `Bearer aak_<prefix>_<secret>` keys, stored as SHA-256 (256-bit random secrets, so no slow hash is needed).
+  - Roles are checked per route.
+  - Deny-by-default: a route without `public` or `roles` fails startup.
+  - `pnpm apikey` CLI. `operator_agent` keys can't be issued yet.
+- [x] Kill-switch hook: `guardProcessor` / `createGuardedWorker` defer jobs while `control_switches` disables their scope. Verified against real BullMQ and Redis.
+- [x] Zod enums for every OpenAPI enum, plus `Error`/`Health`/`JobAccepted`. A contract test fails if they drift from `openapi.yaml`.
+- [x] Secret redaction: unit tests cover headers and nested keys. Integration tests confirm the real API key and the Postgres/Redis passwords never reach the logs.
+- [x] Root `Dockerfile` with `api` and `worker` targets. Non-root runtime, production dependencies only. Built and run with Podman.
+- [x] `pnpm check` (format, lint, typecheck, 89 unit tests) and `pnpm test:integration` (15 tests on Postgres and Redis) pass.
+- Deferred to Phase 2: Fastify-level request/response schema validation for domain routes. That's where `fastify-type-provider-zod` (and its `@fastify/swagger` peer) gets decided.
+
 ### Phase 2: Domain & database (`claude-code/02`)
-- Apply migration 004 (audit D-series).
+- Migration 004 (audit D-series) is written and applied by Phase 1's runner. Phase 2 builds on it and adds 005+ as needed.
 - Repositories and services for every table, with a cross-market guard in the service layer *and* DB constraints.
 - Idempotency middleware backed by `idempotency_records`. Same key with a different body returns `409`.
 - Outbox relay worker (DB → BullMQ).

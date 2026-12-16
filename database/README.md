@@ -1,14 +1,19 @@
 # Database
 
-Migrations live in `migrations/` and are applied in lexical order. Phase 1 introduces a single migration runner with a ledger table. Until then they can be applied by hand to an empty database:
+Migrations live in `migrations/` and are applied in lexical order by the runner in `packages/database/src/migrator.ts`:
 
 ```bash
-for f in database/migrations/*.sql; do
-  podman exec -i affiliate-postgres psql -U affiliate -d affiliate_autopilot -v ON_ERROR_STOP=1 < "$f"
-done
+pnpm db:migrate    # apply pending migrations
+pnpm db:status     # list applied and pending
 ```
 
-Never edit a migration that may already have been applied anywhere. Add a new one instead. Each file is wrapped in a transaction and is not idempotent, so don't re-run them by hand against an initialized database.
+How the runner works:
+- **Ledger.** Applied migrations are recorded in `schema_migrations` with a SHA-256 of the file.
+- **One transaction per file.** A file may wrap itself in a single outer `BEGIN;` … `COMMIT;`, which 001–004 do. The runner strips that wrapper and applies the body and its ledger row together, so a failed migration leaves no trace. Any other transaction control in a file is rejected.
+- **Tamper detection.** If an applied file's checksum changes, or an applied file disappears, the runner refuses to continue.
+- **Concurrency.** A Postgres advisory lock serializes concurrent runners. For example, two deploys starting at once apply each migration exactly once.
+
+Never edit a migration that may already have been applied anywhere. Add a new one instead. Don't apply files by hand with `psql` against a database the runner manages, because the ledger won't know about them.
 
 | File | Purpose |
 |---|---|

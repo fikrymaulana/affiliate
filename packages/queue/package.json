@@ -1,0 +1,22 @@
+{
+  "name": "@autopilot/queue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "autopilot-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "bullmq": "6.7.10",
+    "ioredis": "6.1.0",
+    "@autopilot/config": "workspace:*",
+    "@autopilot/observability": "workspace:*"
+  }
+}

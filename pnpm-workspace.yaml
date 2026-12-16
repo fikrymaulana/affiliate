@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Supply-chain guard: only resolve versions published at least 14 days ago (minutes).
+minimumReleaseAge: 20160
+
+# Dependency install scripts are denied unless listed as true. Neither is needed:
+# esbuild ships its binary as an optional dependency; msgpackr falls back to pure JS.
+allowBuilds:
+  esbuild: false
+  msgpackr-extract: false

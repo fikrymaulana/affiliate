@@ -1,0 +1,124 @@
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { z } from 'zod';
+
+const port = z.coerce.number().int().min(1).max(65_535);
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  API_HOST: z.string().min(1).default('127.0.0.1'),
+  API_PORT: port.default(3000),
+
+  POSTGRES_HOST: z.string().min(1).default('localhost'),
+  POSTGRES_PORT: port.default(5432),
+  POSTGRES_DB: z.string().min(1).default('affiliate_autopilot'),
+  POSTGRES_USER: z.string().min(1).default('affiliate'),
+  POSTGRES_PASSWORD: z.string().min(1),
+
+  REDIS_HOST: z.string().min(1).default('localhost'),
+  REDIS_PORT: port.default(6379),
+  REDIS_PASSWORD: z.string().min(1),
+
+  PUBLISH_MODE: z.enum(['disabled', 'draft', 'direct']).default('disabled'),
+});
+
+export type PublishMode = z.infer<typeof EnvSchema>['PUBLISH_MODE'];
+
+export interface PostgresConfig {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+}
+
+export interface RedisConfig {
+  host: string;
+  port: number;
+  password: string;
+}
+
+export interface AppConfig {
+  nodeEnv: 'development' | 'test' | 'production';
+  logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
+  api: { host: string; port: number };
+  postgres: PostgresConfig;
+  redis: RedisConfig;
+  publishMode: PublishMode;
+}
+
+export class ConfigError extends Error {
+  readonly issues: string[];
+
+  constructor(issues: string[]) {
+    super(`Invalid configuration:\n  - ${issues.join('\n  - ')}`);
+    this.name = 'ConfigError';
+    this.issues = issues;
+  }
+}
+
+/**
+ * Parses configuration from an environment map. Error messages name the offending
+ * variable but never echo its value, so a misconfigured secret is not printed.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    throw new ConfigError(
+      parsed.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),
+    );
+  }
+  const e = parsed.data;
+  return {
+    nodeEnv: e.NODE_ENV,
+    logLevel: e.LOG_LEVEL,
+    api: { host: e.API_HOST, port: e.API_PORT },
+    postgres: {
+      host: e.POSTGRES_HOST,
+      port: e.POSTGRES_PORT,
+      database: e.POSTGRES_DB,
+      user: e.POSTGRES_USER,
+      password: e.POSTGRES_PASSWORD,
+    },
+    redis: { host: e.REDIS_HOST, port: e.REDIS_PORT, password: e.REDIS_PASSWORD },
+    publishMode: e.PUBLISH_MODE,
+  };
+}
+
+/** Configuration safe to log: every credential is replaced. */
+export function describeConfig(config: AppConfig): Record<string, unknown> {
+  return {
+    ...config,
+    postgres: { ...config.postgres, password: '[REDACTED]' },
+    redis: { ...config.redis, password: '[REDACTED]' },
+  };
+}
+
+/** Walks up from `start` to the directory containing pnpm-workspace.yaml. */
+export function findRepoRoot(start: string = process.cwd()): string {
+  let dir = resolve(start);
+  for (;;) {
+    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error(`pnpm-workspace.yaml not found above ${start}`);
+    dir = parent;
+  }
+}
+
+/**
+ * Loads the repository `.env` into process.env for local development. Variables already set
+ * in the environment win. Does nothing in production, where configuration is injected.
+ */
+export function loadDotEnv(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.NODE_ENV === 'production') return;
+  let root: string;
+  try {
+    root = findRepoRoot();
+  } catch {
+    return;
+  }
+  const file = join(root, '.env');
+  if (existsSync(file)) process.loadEnvFile(file);
+}

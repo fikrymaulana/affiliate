@@ -1,0 +1,13 @@
+# Specification documents are hand-formatted; Prettier covers code only.
+*.md
+docs/
+openapi/
+n8n/
+muse/
+claude-code/
+checklists/
+database/
+compose.yaml
+pnpm-lock.yaml
+**/dist/
+coverage/

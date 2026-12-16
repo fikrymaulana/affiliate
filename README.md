@@ -41,6 +41,40 @@ The init scripts in `infra/postgres/init/` run only when the Postgres volume is 
 
 Image pulls from Docker Hub are rate-limited for anonymous clients. If a pull fails with `toomanyrequests`, run `podman login docker.io` or retry later.
 
+### Application
+
+Requires Node.js 24 and pnpm 12. Dependencies only resolve to versions published at least 14 days ago (`minimumReleaseAge` in `pnpm-workspace.yaml`).
+
+```bash
+pnpm install
+pnpm db:migrate               # apply database/migrations to POSTGRES_DB (idempotent)
+pnpm apikey create --name owner --role owner   # prints the key once; store it securely
+pnpm dev:api                  # http://127.0.0.1:3000/v1/health
+pnpm dev:worker
+```
+
+| Command | Purpose |
+|---|---|
+| `pnpm check` | Format check, lint, typecheck and unit tests (no infrastructure needed) |
+| `pnpm test:integration` | Tests against the local Postgres and Redis; each file uses its own throwaway database |
+| `pnpm build` | Compile every package to `dist/` |
+| `pnpm db:status` | Applied and pending migrations |
+| `pnpm apikey list` / `pnpm apikey revoke --name <name>` | Manage API clients (roles: `owner`, `reviewer`, `automation`) |
+
+Container images: see the header of `Dockerfile` (`podman build --format docker --target api|worker`).
+
+Source layout:
+
+```text
+apps/api            Fastify HTTP API (/v1), auth, error handling, health
+apps/worker         BullMQ workers (registered from Phase 3), kill-switch guard
+packages/config     Environment validation
+packages/contracts  Zod schemas mirroring openapi/openapi.yaml
+packages/database   Pool, migration runner, control switches, API clients
+packages/observability  Structured logging with secret redaction, AppError
+packages/queue      Redis connection, kill-switch processor guard
+```
+
 ## Non-negotiable engineering rules
 
 - Do not scrape TikTok or bypass platform controls.
