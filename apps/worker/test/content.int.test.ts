@@ -76,6 +76,12 @@ describe('content generation, rendering and compliance (PostgreSQL + FFmpeg)', (
       breakers: new Map<string, CircuitBreaker>(),
       blobs: new LocalFsBlobStore(blobDir),
       media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
+      publishing: {
+        production: false,
+        environmentMode: 'disabled',
+        dailyCap: 3,
+        resolveProvider: () => null,
+      },
     };
     for (const market of ['US', 'ID'] as const) {
       products[market] = (

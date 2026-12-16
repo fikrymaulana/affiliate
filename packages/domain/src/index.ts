@@ -14,3 +14,6 @@ export * from './runs.js';
 export * from './compliance.js';
 export * from './generation.js';
 export * from './videos.js';
+export * from './gate.js';
+export * from './execution.js';
+export * from './analytics.js';

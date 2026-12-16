@@ -3,6 +3,7 @@ import { createPool, PgApiClientStore, pingDatabase } from '@autopilot/database'
 import { createLogger } from '@autopilot/observability';
 import { createRedis, pingRedis } from '@autopilot/queue';
 import { LocalFsBlobStore } from '@autopilot/storage';
+import { createProviderRegistry, publishingResolver } from '@autopilot/providers';
 import { join } from 'node:path';
 import { buildApp } from './app.js';
 
@@ -20,6 +21,19 @@ const app = await buildApp({
     pool,
     settings: {
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
+      publishing: {
+        production: config.nodeEnv === 'production',
+        environmentMode: config.publishMode,
+        dailyCap: config.publishDailyCap,
+        resolveProvider: publishingResolver(
+          createProviderRegistry({
+            pool,
+            nodeEnv: config.nodeEnv,
+            mockProviders: config.mockProviders,
+          }),
+          config.nodeEnv === 'production',
+        ),
+      },
     },
   },
 });

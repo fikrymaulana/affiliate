@@ -4,6 +4,8 @@ export interface AppErrorOptions {
   provider?: string;
   actionRequired?: string;
   details?: Record<string, unknown>;
+  /** Extra top-level fields for the error body (e.g. GateDenied's `reasons`). */
+  extensions?: Record<string, unknown>;
   cause?: unknown;
 }
 
@@ -18,6 +20,7 @@ export class AppError extends Error {
   readonly provider: string | undefined;
   readonly actionRequired: string | undefined;
   readonly details: Record<string, unknown> | undefined;
+  readonly extensions: Record<string, unknown> | undefined;
 
   constructor(code: string, message: string, options: AppErrorOptions) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
@@ -28,6 +31,7 @@ export class AppError extends Error {
     this.provider = options.provider;
     this.actionRequired = options.actionRequired;
     this.details = options.details;
+    this.extensions = options.extensions;
   }
 }
 

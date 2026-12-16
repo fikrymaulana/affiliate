@@ -48,6 +48,12 @@ function deps(db: TestDatabase, providers = registry(db)): RunDeps {
     breakers: new Map<string, CircuitBreaker>(),
     blobs: new LocalFsBlobStore(tmpdir()),
     media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
+    publishing: {
+      production: false,
+      environmentMode: 'disabled',
+      dailyCap: 3,
+      resolveProvider: () => null,
+    },
   };
 }
 

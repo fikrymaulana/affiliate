@@ -24,6 +24,8 @@ const EnvSchema = z.object({
   PUBLISH_MODE: z.enum(['disabled', 'draft', 'direct']).default('disabled'),
   /** Products fetched per pull provider per discovery run. */
   DISCOVERY_MAX_PRODUCTS: z.coerce.number().int().min(1).max(1000).default(100),
+  /** Safety cap on publications submitted per account per 24 h (not a posting target). */
+  PUBLISH_DAILY_CAP: z.coerce.number().int().min(1).max(50).default(3),
   FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
   FFPROBE_PATH: z.string().min(1).default('ffprobe'),
   /** Comma-separated font files for rendered cards; default: installed system fonts. */
@@ -61,6 +63,7 @@ export interface AppConfig {
   publishMode: PublishMode;
   dataDir: string;
   discoveryMaxProducts: number;
+  publishDailyCap: number;
   media: { ffmpegPath: string; ffprobePath: string; fontFiles: string[] | undefined };
   mockProviders: boolean;
   secretsEncryptionKey: string | undefined;
@@ -109,6 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dataDir: e.DATA_DIR ?? join(findRepoRoot(), '.data'),
     mockProviders,
     discoveryMaxProducts: e.DISCOVERY_MAX_PRODUCTS,
+    publishDailyCap: e.PUBLISH_DAILY_CAP,
     media: {
       ffmpegPath: e.FFMPEG_PATH,
       ffprobePath: e.FFPROBE_PATH,

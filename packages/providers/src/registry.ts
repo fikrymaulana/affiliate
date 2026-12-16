@@ -180,3 +180,16 @@ export async function syncCapabilities(
   });
   return { providers: [...byProvider.keys()].sort(), rows: total, failed: errors };
 }
+
+/**
+ * Which publishing adapter serves a platform: a real adapter registered for it, otherwise (outside
+ * production only) the mock, so publications can be simulated end to end.
+ */
+export function publishingResolver(registry: ProviderRegistry, production: boolean) {
+  return (platform: string): { id: string; isMock: boolean } | null => {
+    const real = registry.publishing.find((p) => p.id === platform);
+    if (real) return { id: real.id, isMock: false };
+    const mock = production ? undefined : registry.publishing.find((p) => p.id === 'mock');
+    return mock ? { id: mock.id, isMock: true } : null;
+  };
+}

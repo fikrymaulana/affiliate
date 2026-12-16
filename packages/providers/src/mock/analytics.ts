@@ -63,8 +63,8 @@ export class MockAnalyticsProvider implements AnalyticsProvider {
     const items = input.providerPostIds.map((postId): ProviderMetricSnapshot => {
       const h = hashInt(`${this.seed}:${postId}`);
       const views = 200 + (h % 20_000);
-      const productClicks = Math.floor(views * (((h >> 8) % 40) / 1000));
-      const attributedOrders = Math.floor(productClicks * (((h >> 16) % 80) / 1000));
+      const productClicks = Math.floor(views * (((h >>> 8) % 40) / 1000));
+      const attributedOrders = Math.floor(productClicks * (((h >>> 16) % 80) / 1000));
       const commission = attributedOrders * (input.market === 'ID' ? 12_000 : 1.5);
       return {
         providerPostId: postId,

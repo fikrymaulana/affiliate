@@ -97,6 +97,8 @@ export const WorkflowName = z.enum([
   'content-render',
   'compliance-check',
   'content-production',
+  'publication-execute',
+  'publication-reconcile',
   'publication-monitor',
   'analytics-ingestion',
   'optimization-report',

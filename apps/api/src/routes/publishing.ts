@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  AnalyticsSummary,
+  CreatorActionInput,
+  JobAccepted,
   AffiliateOrderPage,
   AnalyticsSnapshot,
   AnalyticsSnapshotInput,
@@ -18,7 +21,7 @@ import * as domain from '@autopilot/domain';
 import { idParam, pageQuery } from '../route.js';
 import { READ_ALL, type RouteKit } from './kit.js';
 
-export function publishingRoutes({ route, pool }: RouteKit): void {
+export function publishingRoutes({ route, pool, settings }: RouteKit): void {
   route({
     method: 'GET',
     url: '/publications',
@@ -61,6 +64,54 @@ export function publishingRoutes({ route, pool }: RouteKit): void {
     params: idParam('publicationId'),
     response: Publication,
     handler: ({ domain: ctx, params }) => domain.cancelPublication(ctx, params.publicationId),
+  });
+
+  route({
+    method: 'POST',
+    url: '/publications/:publicationId/execute',
+    roles: ['owner', 'automation'],
+    params: idParam('publicationId'),
+    response: JobAccepted,
+    status: 202,
+    handler: ({ domain: ctx, params }) =>
+      domain.requestExecution(ctx, params.publicationId, settings.publishing),
+  });
+
+  route({
+    method: 'POST',
+    url: '/publications/:publicationId/reconcile',
+    roles: ['owner', 'automation'],
+    params: idParam('publicationId'),
+    response: JobAccepted,
+    status: 202,
+    handler: ({ domain: ctx, params }) => domain.requestReconcile(ctx, params.publicationId),
+  });
+
+  route({
+    method: 'POST',
+    url: '/publications/:publicationId/creator-action',
+    roles: ['owner'],
+    params: idParam('publicationId'),
+    body: CreatorActionInput,
+    response: Publication,
+    handler: async ({ domain: ctx, params, body }) => {
+      await domain.confirmCreatorAction(ctx, params.publicationId, body);
+      return domain.getPublication(pool, params.publicationId);
+    },
+  });
+
+  route({
+    method: 'GET',
+    url: '/analytics/summary',
+    roles: READ_ALL,
+    query: z.object({
+      market: MarketCode,
+      from: z.iso.date(),
+      to: z.iso.date(),
+      groupBy: z.enum(['niche', 'product', 'angle', 'account', 'campaign']),
+    }),
+    response: AnalyticsSummary,
+    handler: ({ query }) => domain.summarizeAnalytics(pool, query),
   });
 
   route({

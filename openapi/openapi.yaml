@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.3.0
+  version: 1.4.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -1123,6 +1123,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The publication is not in flight (never submitted, or already settled)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /publications/{publicationId}/creator-action:
     parameters:
       - $ref: "#/components/parameters/PublicationId"
@@ -1705,7 +1710,7 @@ components:
     CostCategory: { type: string, enum: [content_generation, media_generation, rendering, storage, samples, software, other] }
     WorkflowName:
       type: string
-      enum: [product-discovery, product-scoring, campaign-planning, content-generation, content-render, compliance-check, content-production, publication-monitor, analytics-ingestion, optimization-report]
+      enum: [product-discovery, product-scoring, campaign-planning, content-generation, content-render, compliance-check, content-production, publication-execute, publication-reconcile, publication-monitor, analytics-ingestion, optimization-report]
     RunStatus: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
     ReportType: { type: string, enum: [daily_discovery, daily_operations, weekly_campaign, weekly_optimization, custom] }
     Severity: { type: string, enum: [info, warning, critical] }
@@ -2470,7 +2475,7 @@ components:
         nextCursor: { $ref: "#/components/schemas/NextCursor" }
     AnalyticsSummary:
       type: object
-      required: [market, currency, from, to, groupBy, rows]
+      required: [market, currency, from, to, groupBy, rows, totals]
       properties:
         market: { $ref: "#/components/schemas/MarketCode" }
         currency: { $ref: "#/components/schemas/CurrencyCode" }
@@ -2481,11 +2486,12 @@ components:
           type: array
           items:
             type: object
-            required: [key, attributionWindow, sampleSize]
+            required: [key, attributionWindow, metricWindow, sampleSize]
             properties:
               key: { type: string }
               label: { type: string }
               attributionWindow: { type: string }
+              metricWindow: { type: string, description: Rows never combine different metric windows. }
               sampleSize: { type: integer, description: Number of publications contributing. }
               views: { type: [integer, "null"] }
               productClicks: { type: [integer, "null"] }
@@ -2496,7 +2502,18 @@ components:
               cvr: { type: [number, "null"] }
               epc: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
               operatingCost: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
-              netContribution: { type: [string, "null"], description: Settled commission minus attributable costs; may be negative. }
+              netContribution: { type: [string, "null"], description: "Always null per row: costs cannot be attributed to a niche, product or angle. See totals." }
+        totals:
+          type: object
+          required: [settledCommission, operatingCost, netContribution, notes]
+          description: Market-level figures for the period.
+          properties:
+            settledCommission: { type: [string, "null"], description: "Net commission of settled or paid statements in the period; null when none exist." }
+            operatingCost: { $ref: "#/components/schemas/Decimal" }
+            netContribution:
+              type: [string, "null"]
+              description: Settled commission minus operating costs; may be negative. Null when settled commission is unknown or a cost lacks a market-currency amount.
+            notes: { type: array, items: { type: string } }
     AffiliateOrder:
       type: object
       required: [id, market, accountId, provider, externalOrderId, orderStatus, currency, observedAt]

@@ -78,8 +78,10 @@ export const WORKFLOW_AVAILABILITY: Record<AgentRun['workflow'], true | string> 
   'content-render': true,
   'compliance-check': true,
   'content-production': true,
+  'publication-execute': true,
+  'publication-reconcile': true,
   'publication-monitor': 'Phase 7',
-  'analytics-ingestion': 'Phase 6',
+  'analytics-ingestion': true,
   'optimization-report': 'Phase 7',
 };
 

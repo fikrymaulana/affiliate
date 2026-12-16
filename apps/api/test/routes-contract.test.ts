@@ -9,10 +9,6 @@ import { operations } from './spec.js';
 
 /** Spec operations whose behaviour belongs to a later phase, with the phase that adds them. */
 const DEFERRED: Record<string, string> = {
-  'POST /publications/{publicationId}/execute': 'Phase 6 (publishing gate)',
-  'POST /publications/{publicationId}/reconcile': 'Phase 6 (reconciliation)',
-  'POST /publications/{publicationId}/creator-action': 'Phase 6 (draft workflow)',
-  'GET /analytics/summary': 'Phase 6 (derived metrics)',
   'POST /reports': 'Phase 7 (report generation)',
 };
 
@@ -30,7 +26,15 @@ describe('registered routes match openapi.yaml', () => {
       health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
       domain: {
         pool,
-        settings: { blobs: new LocalFsBlobStore(tmpdir()) },
+        settings: {
+          blobs: new LocalFsBlobStore(tmpdir()),
+          publishing: {
+            production: false,
+            environmentMode: 'disabled' as const,
+            dailyCap: 3,
+            resolveProvider: () => null,
+          },
+        },
       },
     });
     await app.ready();

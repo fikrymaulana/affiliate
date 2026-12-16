@@ -4,6 +4,7 @@ import { createPool, getEffectiveSwitches } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
 import {
   createProviderRegistry,
+  publishingResolver,
   syncCapabilities,
   type CircuitBreaker,
 } from '@autopilot/providers';
@@ -13,8 +14,10 @@ import { join } from 'node:path';
 import { createGuardedWorker } from './guarded-worker.js';
 import { createRunProcessor } from './runs/processor.js';
 import { startOutboxRelay } from './outbox-relay.js';
+import { startScheduler } from './scheduler.js';
 
-const CAPABILITY_SYNC_INTERVAL_MS = 60 * 60 * 1000;
+// Frequent enough that a new account's capabilities appear within minutes.
+const CAPABILITY_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
 loadDotEnv();
 const config = loadConfig();
@@ -26,6 +29,12 @@ const providers = createProviderRegistry({
   nodeEnv: config.nodeEnv,
   mockProviders: config.mockProviders,
 });
+const publishing = {
+  production: config.nodeEnv === 'production',
+  environmentMode: config.publishMode,
+  dailyCap: config.publishDailyCap,
+  resolveProvider: publishingResolver(providers, config.nodeEnv === 'production'),
+};
 
 const workers: Worker[] = [
   createGuardedWorker(
@@ -36,6 +45,7 @@ const workers: Worker[] = [
       logger,
       discoveryLimit: config.discoveryMaxProducts,
       breakers: new Map<string, CircuitBreaker>(),
+      publishing,
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
       media: {
         ffmpegPath: config.media.ffmpegPath,
@@ -47,7 +57,6 @@ const workers: Worker[] = [
   ),
 ];
 const relay = startOutboxRelay({ pool, connection, logger });
-
 const syncProviderCapabilities = async () => {
   try {
     logger.info(await syncCapabilities(pool, providers, logger), 'provider capabilities synced');
@@ -55,6 +64,13 @@ const syncProviderCapabilities = async () => {
     logger.error({ err: error }, 'provider capability sync failed');
   }
 };
+const scheduler = await startScheduler({
+  pool,
+  connection,
+  logger,
+  publishing,
+  syncCapabilities: syncProviderCapabilities,
+});
 
 logger.info({ config: describeConfig(config) }, 'starting worker');
 await syncProviderCapabilities();
@@ -76,6 +92,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
   clearInterval(capabilityTimer);
   await relay.stop();
+  await scheduler.stop();
   await Promise.allSettled(workers.map((worker) => worker.close()));
   await Promise.allSettled([pool.end(), connection.quit()]);
 }

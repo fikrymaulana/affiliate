@@ -169,7 +169,7 @@ As specified, plus:
   - The raw file is kept in the blob store.
   - An identical re-upload returns the first batch.
   - Migration 006 makes overlapping exports idempotent.
-- [x] Capability registry and sync (worker startup, then hourly):
+- [x] Capability registry and sync (worker startup, then every 15 minutes since Phase 6, and on the next scheduler pass for a new account):
   - declared TikTok and Muse statuses with evidence URLs from INTEGRATION-GAPS §6
   - a provider whose check fails keeps its last known rows
   - providers no longer configured lose their rows
@@ -315,6 +315,54 @@ As specified, plus:
 - A test proves a direct post is blocked when each gate is individually absent.
 
 **Milestone M2 (MVP functional):** import → score → content → render → compliance → simulated publication → analytics → net contribution, for both markets, with zero external accounts.
+
+**Status (2026-12-16): done; M2 reached for US. ID publications stop at compliance review by design until the ID disclosure policy is researched (A-8).**
+- [x] One gate, `evaluateGate` (`packages/domain/src/gate.ts`), a pure function of current state. It evaluates every condition and returns all the reasons it fails:
+  - effective mode = the lowest of `PUBLISH_MODE`, the publishing switches, the account's mode and the verified capability (direct intent with only draft upload verified → `draft`)
+  - global, market and account switches
+  - a publishing adapter; a mock refused in production; a real one needs an authorized account with stored credentials
+  - the latest compliance check for this exact video SHA-256 is `pass`, and a disclosure is present
+  - idempotency: not already submitted, no provider publish id, status still open
+  - `direct` only: creator consent recorded, and no AI label required (no audited app can set one yet)
+  - a per-account cap over 24 hours (`PUBLISH_DAILY_CAP`, default 3; a safety limit, not a target)
+- [x] The gate runs on request (`POST /publications/{id}/execute` → 202, or 403 `GateDenied` with every reason) and again at submission. A denial sets `blocked`, stores the gate result and raises an owner exception. Every decision is audited.
+- [x] `publication-execute`: one provider call, never retried directly.
+  - `unauthorized`, `scope_not_approved` and `not_supported` prove nothing happened, so the publication is `blocked`; `invalid_request` makes it `failed`.
+  - Any other error leaves the outcome unknown: the publication goes to `reconciling` and an exception is raised.
+- [x] `publication-reconcile` asks the provider by idempotency key.
+  - A found operation is recorded (`processing`, `awaiting_creator_action`, `published`, `failed`).
+  - Not found with no publish id held is confirmation that nothing was posted, so the publication is resubmitted through the gate.
+  - A publish id the provider no longer knows raises a critical exception and is never resubmitted.
+- [x] Drafts end in `awaiting_creator_action`. `POST /publications/{id}/creator-action` (owner) records the outcome; a product link the creator added is `attached_by_creator`, never `verified`.
+- [x] Scheduler (BullMQ job scheduler, one pass a minute cluster-wide): due publications go through the gate; in-flight ones not checked in the last minute get a reconcile run; accounts never synced get a capability sync.
+- [x] `analytics-ingestion` (WF-05): metrics, orders and commission statements from pull providers with available capabilities. Orders and statements are recorded only when they changed.
+- [x] `GET /analytics/summary`: CTR, CVR and EPC per group and per attribution/metric window, from each publication's latest snapshot, using only snapshots that report both terms and never dividing by zero.
+  - Market totals: settled or paid commission statements − operating costs = net contribution.
+  - Net contribution is null if commission is unknown or a cost has no amount in the market currency.
+  - Rows carry no net contribution, because costs are not attributable to a niche or product.
+- [x] Migration 009 (consent, submission time and attempts, scheduling indexes). OpenAPI **1.4.0**: `publication-execute` and `publication-reconcile` workflows, `AnalyticsSummary` `metricWindow` and `totals`, reconcile 409.
+- [x] 343 unit and 161 integration tests pass. They include:
+  - each gate removed on its own blocks the publication
+  - a mock draft run end to end
+  - an uncertain upload reconciled without a second submission
+  - a transient failure resubmitted only after the provider confirms nothing was posted
+  - an authorization failure blocked as critical
+  - a compliance review blocked with its reason
+  - the daily cap
+  - defaults that deny on a fresh database
+  - an ID publication held at review
+  - idempotent ingestion and net contribution with an unconverted cost
+- [x] Smoke run against live API and worker processes (draft mode, mock providers, throwaway database):
+  - render and compliance pass
+  - 403 with reasons while switched off
+  - the switch turned on, and the new account synced by the scheduler
+  - 202 → `awaiting_creator_action` with the simulation note
+  - creator action → `published`
+  - ingestion repeated without duplicate orders
+  - a summary with totals
+- Fixed along the way:
+  - The mock analytics provider used signed shifts on an unsigned hash, so about half the post ids produced negative clicks. The database CHECK rejected them.
+  - A new account stayed unusable until the next capability sync (up to an hour). The scheduler now syncs it within about a minute.
 
 ### Phase 7: n8n & operator surface (`claude-code/07`)
 - Workflows WF-01 … WF-06:

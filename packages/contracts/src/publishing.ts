@@ -171,6 +171,7 @@ export const AnalyticsSummary = z.object({
       key: z.string(),
       label: z.string().optional(),
       attributionWindow: z.string(),
+      metricWindow: z.string(),
       sampleSize: z.number().int(),
       views: z.number().int().nullable().optional(),
       productClicks: z.number().int().nullable().optional(),
@@ -184,4 +185,10 @@ export const AnalyticsSummary = z.object({
       netContribution: z.string().nullable().optional(),
     }),
   ),
+  totals: z.object({
+    settledCommission: z.string().nullable(),
+    operatingCost: Decimal,
+    netContribution: z.string().nullable(),
+    notes: z.array(z.string()),
+  }),
 });

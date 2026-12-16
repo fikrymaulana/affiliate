@@ -5,10 +5,16 @@ import {
   contentRender,
   type ContentDeps,
 } from './content-workflows.js';
+import {
+  analyticsIngestion,
+  publicationExecute,
+  publicationReconcile,
+  type PublishingDeps,
+} from './publishing-workflows.js';
 import { WORKFLOWS, type WorkflowContext } from './workflows.js';
 
-/** Everything a run may need: database, providers, blob storage and media tools. */
-export type RunDeps = ContentDeps;
+/** Everything a run may need: database, providers, storage, media tools and publishing settings. */
+export type RunDeps = ContentDeps & PublishingDeps;
 
 type Workflow = (deps: RunDeps, wf: WorkflowContext) => Promise<Record<string, unknown>>;
 
@@ -19,4 +25,7 @@ export const ALL_WORKFLOWS: Record<string, Workflow> = {
   'content-render': contentRender,
   'compliance-check': complianceCheck,
   'content-production': contentProduction,
+  'publication-execute': publicationExecute,
+  'publication-reconcile': publicationReconcile,
+  'analytics-ingestion': analyticsIngestion,
 };

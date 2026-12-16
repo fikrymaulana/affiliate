@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { ApiRole } from '@autopilot/contracts';
 import type { Pool } from '@autopilot/database';
 import type { BlobStore } from '@autopilot/storage';
+import type { PublishingSettings } from '@autopilot/domain';
 import { defineRoute, type RegisteredRoute, type RouteSpec } from '../route.js';
 
 export const READ_ALL: readonly ApiRole[] = ['owner', 'reviewer', 'automation', 'operator_agent'];
@@ -10,6 +11,8 @@ export const READ_ALL: readonly ApiRole[] = ['owner', 'reviewer', 'automation', 
 export interface DomainSettings {
   /** Where import files are kept as evidence. */
   blobs: BlobStore;
+  /** Publishing gate inputs: environment mode, daily cap and the provider resolver. */
+  publishing: PublishingSettings;
 }
 
 /** Binds route registration to one app, pool and registry. */

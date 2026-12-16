@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalFsBlobStore } from '@autopilot/storage';
+import type { PublishingSettings } from '@autopilot/domain';
 import { buildApp } from '../src/app.js';
 import { captureLogger } from './helpers.js';
 import { validateResponse } from './spec.js';
@@ -50,7 +51,9 @@ function serverError(lines: string[]): string {
 }
 
 /** A migrated database, the full API and one API key per role. */
-export async function createHarness(): Promise<Harness> {
+export async function createHarness(
+  options: { publishing?: Partial<PublishingSettings> } = {},
+): Promise<Harness> {
   const db = await createTestDatabase({ migrate: true });
   const store = new PgApiClientStore(db.pool);
   const keys = {} as Record<ApiClientRole, string>;
@@ -65,7 +68,16 @@ export async function createHarness(): Promise<Harness> {
     health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     domain: {
       pool: db.pool,
-      settings: { blobs: new LocalFsBlobStore(blobDir) },
+      settings: {
+        blobs: new LocalFsBlobStore(blobDir),
+        publishing: {
+          production: false,
+          environmentMode: 'disabled',
+          dailyCap: 3,
+          resolveProvider: () => null,
+          ...options.publishing,
+        },
+      },
     },
   });
   await app.ready();

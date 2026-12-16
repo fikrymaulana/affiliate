@@ -118,6 +118,7 @@ export const errorHandler = fp((app: FastifyInstance) => {
         ...(error.provider ? { provider: error.provider } : {}),
         ...(error.actionRequired ? { actionRequired: error.actionRequired } : {}),
         ...(error.details ? { details: error.details } : {}),
+        ...error.extensions,
       });
     }
 
