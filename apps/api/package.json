@@ -7,7 +7,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx watch --conditions=autopilot-source src/server.ts",
     "start": "node dist/server.js",
-    "apikey": "tsx --conditions=autopilot-source src/cli/api-keys.ts"
+    "apikey": "tsx --conditions=autopilot-source src/cli/api-keys.ts",
+    "smoke": "tsx --conditions=autopilot-source src/cli/smoke.ts"
   },
   "dependencies": {
     "fastify": "5.12.8",

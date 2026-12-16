@@ -1,5 +1,7 @@
 # Local infrastructure. Run from the repository root so `.env` is loaded:
 #   podman compose up -d     (or: docker compose up -d)
+# The application itself (migrations, API, worker) is the `app` profile; see docs/RUNBOOK.md:
+#   podman compose --profile app build && podman compose --profile app up -d
 # Image names are fully qualified so Podman does not need short-name resolution.
 services:
   postgres:
@@ -75,7 +77,58 @@ services:
       - n8n_data:/home/node/.n8n
       - ./n8n:/opt/affiliate-n8n-specs:ro
 
+  # ---- application (profile "app") -------------------------------------------------------
+  migrate:
+    profiles: [app]
+    image: localhost/affiliate-autopilot-api:${APP_VERSION:-latest}
+    build: { context: ., target: api }
+    env_file: .env
+    environment: &app-env
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      NODE_ENV: production
+      DATA_DIR: /data
+    command: ["node", "packages/database/dist/cli/migrate.js", "up"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    profiles: [app]
+    image: localhost/affiliate-autopilot-api:${APP_VERSION:-latest}
+    container_name: affiliate-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app-env
+      API_HOST: 0.0.0.0
+      API_PORT: 3000
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    volumes:
+      - app_data:/data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    profiles: [app]
+    image: localhost/affiliate-autopilot-worker:${APP_VERSION:-latest}
+    build: { context: ., target: worker }
+    container_name: affiliate-worker
+    restart: unless-stopped
+    env_file: .env
+    environment: *app-env
+    volumes:
+      - app_data:/data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
 volumes:
+  app_data:
   postgres_data:
   redis_data:
   n8n_data:

@@ -1,7 +1,8 @@
 import { describeConfig, loadConfig, loadDotEnv } from '@autopilot/config';
 import { createPool, PgApiClientStore, pingDatabase } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
-import { createRedis, pingRedis } from '@autopilot/queue';
+import { createRedis, pingRedis, queueJobCounts } from '@autopilot/queue';
+import { HttpMetrics } from './metrics.js';
 import { LocalFsBlobStore } from '@autopilot/storage';
 import { createProviderRegistry, publishingResolver } from '@autopilot/providers';
 import { randomBytes } from 'node:crypto';
@@ -13,6 +14,7 @@ const config = loadConfig();
 const logger = createLogger({ service: 'api', level: config.logLevel });
 const pool = createPool(config.postgres, { applicationName: 'api' });
 const redis = createRedis(config.redis);
+const jobCounts = queueJobCounts(redis);
 
 // Production refuses to start without REPORT_LINK_SECRET (see config). Elsewhere a missing secret
 // gets a per-process key: links work until the API restarts.
@@ -25,11 +27,14 @@ const app = await buildApp({
   logger,
   apiClients: new PgApiClientStore(pool),
   health: { database: () => pingDatabase(pool), redis: () => pingRedis(redis) },
+  rateLimit: { redis, limits: config.rateLimits },
+  trustProxyHops: config.trustProxyHops,
   domain: {
     pool,
     settings: {
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
       reportLinks: { secret: reportLinkSecret, baseUrl: config.reportLinks.baseUrl },
+      metrics: { http: new HttpMetrics(), queueCounts: jobCounts },
       publishing: {
         production: config.nodeEnv === 'production',
         environmentMode: config.publishMode,
@@ -53,6 +58,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   logger.info({ signal }, 'shutting down');
   await app.close();
+  await jobCounts.close();
   await Promise.allSettled([pool.end(), redis.quit()]);
 }
 process.once('SIGINT', (signal) => void shutdown(signal));

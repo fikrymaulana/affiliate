@@ -1,0 +1,154 @@
+# Runbook
+
+How to deploy, upgrade, back up, recover and operate Affiliate Autopilot. Alerts in `infra/monitoring/alerts.yml` link to the sections below.
+
+**Publishing stays disabled.** Nothing here enables it. That is the owner's decision, made only after every item in [Before enabling publishing](#before-enabling-publishing) is verified and recorded.
+
+## Topology
+
+One host runs everything (`compose.yaml`):
+- **Infrastructure:** Postgres 16 (the application database plus the `n8n` database), Redis 7, n8n
+- **Application** (the `app` profile): a one-shot `migrate` job, then `api` and `worker`. They share the `app_data` volume (`DATA_DIR`: import evidence and encrypted provider secrets).
+
+All ports bind to `127.0.0.1`. Put a TLS reverse proxy (Caddy, nginx) in front of the API, and set `TRUST_PROXY_HOPS=1` so rate limits see client addresses. Expose only the API through the proxy: never Postgres, Redis or the n8n editor.
+
+## Configuration
+
+Production loads configuration from the environment only; `.env` is read in development. Every variable is listed in `.env.example`. Production needs:
+
+| Variable | Notes |
+|---|---|
+| `NODE_ENV=production` | Refuses mock providers. Requires `REPORT_LINK_SECRET`. |
+| `POSTGRES_*`, `REDIS_*` | Strong, unique passwords |
+| `PUBLISH_MODE=disabled` | The default. Keep it. |
+| `REPORT_LINK_SECRET` | ≥ 32 characters. Rotating it revokes every report link. |
+| `PUBLIC_BASE_URL` | The address browsers use for report links (the proxy's HTTPS origin) |
+| `BACKUP_ENCRYPTION_KEY` | 32 bytes. **Keep a copy off the host:** a backup can't be restored without it. |
+| `SECRETS_ENCRYPTION_KEY` | Needed once provider OAuth tokens are stored |
+| `N8N_ENCRYPTION_KEY` | Encrypts n8n credentials. Back it up with the other keys. |
+| `TRUST_PROXY_HOPS` | `1` behind one reverse proxy |
+| `RATE_LIMIT_*` | Defaults: 600 reads and 120 writes per client per minute; 60 public page views and 20 failed authentications per IP per minute |
+| `WORKER_CONCURRENCY` | Default 1. At most 2 per host while videos are rendered (see `docs/LOAD-TESTS.md`). |
+
+## First deployment
+
+1. Fill the environment, generating every secret (`openssl rand -hex 32`). Store the keys in a password manager.
+2. Start the infrastructure: `podman compose up -d postgres redis`.
+3. Build and start the application. The `migrate` job runs first, and the API and worker start only if it succeeds.
+   ```sh
+   APP_VERSION=$(git rev-parse --short HEAD) podman compose --profile app build
+   APP_VERSION=$(git rev-parse --short HEAD) podman compose --profile app up -d
+   ```
+4. Create API keys (each is shown once):
+   ```sh
+   podman exec affiliate-api node apps/api/dist/cli/api-keys.js create --name owner --role owner
+   podman exec affiliate-api node apps/api/dist/cli/api-keys.js create --name n8n --role automation
+   podman exec affiliate-api node apps/api/dist/cli/api-keys.js create --name prometheus --role automation
+   ```
+5. Set up n8n (`n8n/README.md`). Activate WF-04 first: it starts the monitor that `AutomationSilent` watches.
+6. Point Prometheus at `GET /v1/metrics` with the `prometheus` key as a bearer token, and load `infra/monitoring/alerts.yml`.
+7. Run the staging smoke test. It must end with `all checks passed`:
+   ```sh
+   podman exec -e SMOKE_API_KEY=<owner key> affiliate-api node apps/api/dist/cli/smoke.js --base http://127.0.0.1:3000
+   ```
+8. Take the first backup and do a restore drill (see `docs/BACKUP-RESTORE.md`). Then sign the deployment checklist.
+
+## Upgrades
+
+1. Read the release notes and check for new migrations: `git diff --stat <old>..<new> -- database/migrations`.
+2. **Back up first:** `pnpm backup` (or the container equivalent in `docs/BACKUP-RESTORE.md`).
+3. Build the new version: `APP_VERSION=<new> podman compose --profile app build`.
+4. Apply it: `APP_VERSION=<new> podman compose --profile app up -d`. Migrations run before the new API and worker start; if a migration fails, its transaction rolls back and the old containers keep running.
+5. Run the staging smoke test against the upgraded deployment.
+
+### Rolling back
+
+Migrations are **forward-only**. Each file commits atomically with its ledger row, and an applied file must never change; the migrator refuses a tampered ledger.
+- **No new migration in the release:** redeploy the previous image (`APP_VERSION=<old> … up -d`).
+- **A migration was applied:** the previous code may not understand the new schema. Choose one:
+  - **Restore** the pre-upgrade backup into a new database and point the deployment at it. This loses data written since the backup, so the window should be minutes.
+  - **Ship a compensating migration** (the next number) that undoes the change, then redeploy the old code. Use this when data has been written since.
+
+  Never edit or delete an applied migration file.
+
+## Backups
+
+Daily, plus before every upgrade: `pnpm backup` (`docs/BACKUP-RESTORE.md`). Copy each backup directory off the host. Restore with `pnpm restore` into **new** databases, verify, then switch over. Repeat the restore drill every quarter, and after any change to the backup tooling.
+
+## Emergency stop
+
+Pause everything at once. This is audited and takes effect for every job dequeued afterwards:
+```sh
+curl -X PUT "$API/v1/controls" -H "Authorization: Bearer $OWNER_KEY" -H "Idempotency-Key: stop-$(date +%s)" \
+  -H 'content-type: application/json' \
+  -d '{"scope":"global","jobsEnabled":false,"publishingEnabled":false,"reason":"emergency stop","version":<current>}'
+```
+Get `version` from `GET /v1/controls`. Market and account scopes work the same way. In-flight provider calls are reconciled, not aborted.
+
+## Rotating secrets
+
+| Secret | How | Effect |
+|---|---|---|
+| API key | `api-keys create` a replacement, update its user (n8n credential, Prometheus), then `api-keys revoke --name <old>` | Immediate |
+| `REPORT_LINK_SECRET` | Set a new value; restart the API | Every existing report link stops working |
+| `BACKUP_ENCRYPTION_KEY` | Set a new value for new backups | **Keep the old key** for as long as you keep backups made with it |
+| Postgres / Redis passwords | Change in the database and the environment together; restart the application | Brief restart |
+| Telegram bot token | Revoke with @BotFather; update the n8n credential | Immediate |
+
+## Alerts
+
+### API down
+`AutopilotApiDown`. Check `podman ps` and `podman logs affiliate-api`, and `GET /v1/health` from the host. A 503 from health names the failing dependency (database or Redis). Restart with `podman compose --profile app up -d api`.
+
+### Errors
+`AutopilotHighErrorRate`. Find 500s in the API log (`"level":"error"`, `"unhandled error"`); each carries a `correlationId` that the client also received. A burst right after an upgrade means rolling back (see [Rolling back](#rolling-back)).
+
+### Latency
+`AutopilotSlowRequests`. Check Postgres load (`pg_stat_activity`) and host CPU. The load test baseline is p95 < 20 ms at 10 concurrent clients, < 160 ms at 100 (`docs/LOAD-TESTS.md`). Sustained slowness at low traffic points at the database.
+
+### Outbox stalled
+`AutopilotOutboxStalled`. Run requests are committed but not reaching the queue, because the worker (which runs the relay) or Redis is down. Check `podman logs affiliate-worker` and Redis health. Nothing is lost: the relay delivers the backlog once it runs, and the event id is the job id, so nothing runs twice.
+
+### Queue backlog
+`AutopilotQueueBacklog`. Runs wait for a worker. Check that the worker is running and that jobs aren't paused (`GET /v1/controls`, `jobsEnabled`). A sustained render backlog can justify `WORKER_CONCURRENCY=2`, or a second worker host.
+
+### Failed runs
+`AutopilotRunsDeadLettered`. A run used all 5 attempts. `GET /v1/agent/runs?status=dead_lettered`, then follow its `traceId` in the worker log. Every such run also raised a `workflow_failed` exception, which WF-04 sends to Telegram. Fix the cause, then start the workflow again; a new run is a new idempotency slot.
+
+### Exceptions
+`AutopilotCriticalExceptions`. Read `GET /v1/exceptions?status=open&severity=critical`:
+- `publication_rejected`: authorization or scope. Reconnect the account; never retry blindly.
+- `publication_uncertain`: let reconciliation run. **Never repost by hand**: that is how duplicates happen.
+- `workflow_failed`: see [Failed runs](#failed-runs).
+
+Acknowledge with `PATCH /v1/exceptions/{id}`.
+
+### Automation silent
+`AutopilotAutomationSilent`. No `publication-monitor` run has succeeded for an hour, so n8n (which starts it every 15 minutes) or the worker is down. While this lasts, nothing reaches Telegram. Check `podman logs affiliate-n8n`, that WF-04 is active, and the n8n executions list for failures.
+
+### Stale data
+`AutopilotDiscoveryStale` and `AutopilotAnalyticsStale`. The scheduled workflow didn't succeed. Check the n8n executions for WF-01 and WF-05, then the agent runs for that workflow. Reports keep showing the last data along with its as-of time; scores lose confidence as evidence ages.
+
+### Publications stuck
+`AutopilotPublicationsInFlight`. A publication has been submitting, processing or reconciling for two hours. Check `GET /v1/publications?status=reconciling` and the reconcile runs. If the provider can't confirm either way, the owner checks the account in the TikTok app and records the outcome; never resubmit by hand.
+
+## Production capability verification
+
+Do this per market (ID and US separately), and record each result in `docs/verification-record.md` with the date and evidence. **Nothing is assumed from documentation alone.**
+
+1. **Creator eligibility:** the owner's TikTok account qualifies for the affiliate program in that market (screenshot of the program status).
+2. **App and scopes:** the TikTok developer app is approved for the scopes in use. Record the approval email or console screenshot, and the scope list.
+3. **Account authorization:** connect the account. `GET /v1/capabilities?accountId=…` must show each needed capability as `available`, not `requires_approval` or `unknown`.
+4. **Content Posting audit status:** unaudited apps can post only to private accounts (see the verification record). Record whether the audit is passed.
+5. **Product association:** whether a posted video can carry the product link through any supported API. Until verified, product links are attached by the creator in the app (`attached_by_creator`).
+6. **Policy gates:** the disclosure policy is researched for the market (ID is unresearched, so its content is held for review), and the compliance policies are reviewed.
+7. **Affiliate data:** the orders and commission fields, and their attribution windows, match what the analytics code expects.
+
+## Before enabling publishing
+
+All of the following must be true, with evidence recorded, before `PUBLISH_MODE` or any switch changes:
+- Every item in [Production capability verification](#production-capability-verification) is verified for that market.
+- A draft-mode publication has been run end to end against the real provider on a test account and reconciled.
+- The owner has decided the account's publishing mode and recorded the decision.
+
+Then enable it in the narrowest scope (one account, `draft`), and watch the first publications through.

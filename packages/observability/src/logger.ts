@@ -42,6 +42,35 @@ export interface LoggerOptions {
   destination?: DestinationStream;
 }
 
+/** Query parameters that carry credentials (signed report links, OAuth callbacks). */
+const SECRET_QUERY =
+  /([?&](?:sig|signature|token|access_token|refresh_token|code|key|api_key|apikey)=)[^&#]*/gi;
+
+/** A URL safe to log: credential-bearing query values are replaced. */
+export function redactUrl(url: string): string {
+  return url.replace(SECRET_QUERY, '$1[REDACTED]');
+}
+
+interface RequestLike {
+  method?: string;
+  url?: string;
+  host?: string;
+  ip?: string;
+  hostname?: string;
+  socket?: { remoteAddress?: string; remotePort?: number };
+}
+
+/** Request serializer: method, redacted URL and client address; never headers or body. */
+function serializeRequest(req: RequestLike) {
+  return {
+    method: req.method,
+    url: req.url === undefined ? undefined : redactUrl(req.url),
+    host: req.host ?? req.hostname,
+    remoteAddress: req.ip ?? req.socket?.remoteAddress,
+    remotePort: req.socket?.remotePort,
+  };
+}
+
 /** Structured JSON logger with secret redaction. Every line carries `service`. */
 export function createLogger(options: LoggerOptions): Logger {
   return pino(
@@ -50,6 +79,7 @@ export function createLogger(options: LoggerOptions): Logger {
       base: { service: options.service },
       timestamp: pino.stdTimeFunctions.isoTime,
       redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+      serializers: { req: serializeRequest },
       formatters: { level: (label) => ({ level: label }) },
     },
     options.destination,

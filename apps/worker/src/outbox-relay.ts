@@ -20,6 +20,8 @@ export interface OutboxRelayOptions {
   connection: Redis;
   logger: Logger;
   intervalMs?: number;
+  /** First retry delay for run jobs; doubles per attempt. Default 5 s (tests shorten it). */
+  retryBackoffMs?: number;
 }
 
 export interface OutboxRelay {
@@ -51,7 +53,7 @@ export function startOutboxRelay(
     await queueFor(queueName).add(event.eventType, event.payload, {
       jobId: event.id,
       attempts: RUN_JOB_ATTEMPTS,
-      backoff: { type: 'exponential', delay: 5_000 },
+      backoff: { type: 'exponential', delay: options.retryBackoffMs ?? 5_000 },
       removeOnComplete: { age: 7 * 24 * 3600 },
       removeOnFail: false,
     });

@@ -22,7 +22,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/src/cli/**/*.ts'],
+    files: ['**/src/cli/**/*.ts', '**/test/load/**/*.ts'],
     rules: { 'no-console': 'off' },
   },
   {

@@ -1,4 +1,4 @@
-import { DelayedError, type Job, type Processor } from 'bullmq';
+import { DelayedError, Queue, type Job, type Processor } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { RedisConfig } from '@autopilot/config';
 import type { Logger } from '@autopilot/observability';
@@ -7,6 +7,13 @@ import type { Logger } from '@autopilot/observability';
 export const QUEUES = {
   agentRuns: 'agent-runs',
 } as const;
+
+/** Job counts of a queue by state, for metrics. The returned function reuses one Queue handle. */
+export function queueJobCounts(connection: Redis, name: string = QUEUES.agentRuns) {
+  const queue = new Queue(name, { connection });
+  const counts = () => queue.getJobCounts('waiting', 'active', 'delayed', 'failed', 'prioritized');
+  return Object.assign(counts, { close: () => queue.close() });
+}
 
 export interface RedisConnectionOptions {
   /** BullMQ workers need blocking commands to retry indefinitely. */

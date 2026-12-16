@@ -1,4 +1,4 @@
-# Application images (Podman or Docker). Not part of compose.yaml until later phases.
+# Application images (Podman or Docker). compose.yaml builds them in the `app` profile.
 #   podman build --format docker --target api    -t affiliate-autopilot-api .
 #   podman build --format docker --target worker -t affiliate-autopilot-worker .
 # `--format docker` keeps HEALTHCHECK; Podman's default OCI format drops it.

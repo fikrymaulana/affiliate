@@ -1,0 +1,90 @@
+# Prometheus alerting rules for Affiliate Autopilot. Scrape GET /v1/metrics on one API instance
+# with an automation API key (bearer token) as job "autopilot-api". Thresholds are starting
+# points for a single-operator deployment; adjust them in the deployment, not in code.
+groups:
+  - name: autopilot-availability
+    rules:
+      - alert: AutopilotApiDown
+        expr: up{job="autopilot-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: The API is not answering metrics scrapes.
+          runbook: docs/RUNBOOK.md#api-down
+      - alert: AutopilotHighErrorRate
+        expr: |
+          sum(rate(autopilot_http_requests_total{status="5xx"}[10m]))
+            / clamp_min(sum(rate(autopilot_http_requests_total[10m])), 1e-9) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: More than 5% of API requests fail with a server error.
+          runbook: docs/RUNBOOK.md#errors
+      - alert: AutopilotSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(autopilot_http_request_duration_seconds_bucket[10m]))) > 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: p95 API latency is above 1 s.
+          runbook: docs/RUNBOOK.md#latency
+
+  - name: autopilot-pipeline
+    rules:
+      - alert: AutopilotOutboxStalled
+        expr: autopilot_outbox_oldest_pending_seconds > 300
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Outbox events are not reaching the queue (worker or Redis down?).
+          runbook: docs/RUNBOOK.md#outbox-stalled
+      - alert: AutopilotQueueBacklog
+        expr: autopilot_queue_jobs{state="waiting"} > 50
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Runs are waiting longer than usual; workers may be down or paused.
+          runbook: docs/RUNBOOK.md#queue-backlog
+      - alert: AutopilotRunsDeadLettered
+        expr: sum(autopilot_agent_runs{status="dead_lettered"}) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: A run exhausted its retries in the last 24 h.
+          runbook: docs/RUNBOOK.md#failed-runs
+      - alert: AutopilotCriticalExceptions
+        expr: autopilot_exceptions_open{severity="critical"} > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: A critical exception is open (authorization, uncertain publication, failed workflow).
+          runbook: docs/RUNBOOK.md#exceptions
+
+  - name: autopilot-freshness
+    rules:
+      - alert: AutopilotAutomationSilent
+        # n8n starts publication-monitor every 15 minutes: silence means n8n (or the worker) is down,
+        # and n8n cannot alert about its own outage.
+        expr: autopilot_workflow_last_success_seconds{workflow="publication-monitor"} > 3600
+        labels: { severity: critical }
+        annotations:
+          summary: No publication-monitor run has succeeded for an hour; n8n or the worker is down.
+          runbook: docs/RUNBOOK.md#automation-silent
+      - alert: AutopilotDiscoveryStale
+        expr: autopilot_workflow_last_success_seconds{workflow="product-discovery"} > 30 * 3600
+        labels: { severity: warning }
+        annotations:
+          summary: Product discovery has not succeeded for over 30 hours.
+          runbook: docs/RUNBOOK.md#stale-data
+      - alert: AutopilotAnalyticsStale
+        expr: autopilot_workflow_last_success_seconds{workflow="analytics-ingestion"} > 14 * 3600
+        labels: { severity: warning }
+        annotations:
+          summary: Analytics ingestion has not succeeded for over 14 hours.
+          runbook: docs/RUNBOOK.md#stale-data
+      - alert: AutopilotPublicationsInFlight
+        expr: sum(autopilot_publications{status=~"submitting|processing|reconciling"}) > 0
+        for: 2h
+        labels: { severity: warning }
+        annotations:
+          summary: Publications have been in flight for two hours; check reconciliation.
+          runbook: docs/RUNBOOK.md#publications-stuck

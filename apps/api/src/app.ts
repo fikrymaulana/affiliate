@@ -5,7 +5,9 @@ import type { Logger } from '@autopilot/observability';
 import './types.js';
 import { auth } from './plugins/auth.js';
 import { errorHandler } from './plugins/error-handler.js';
+import { httpMetrics } from './metrics.js';
 import { idempotency } from './plugins/idempotency.js';
+import { rateLimit, type RateLimitStore, type RateLimits } from './plugins/rate-limit.js';
 import type { RegisteredRoute } from './route.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { configRoutes } from './routes/config.js';
@@ -30,6 +32,10 @@ export interface AppDependencies {
   health: HealthChecks;
   /** Database access for the domain API. Without it only /v1/health (and `routes`) exist. */
   domain?: { pool: Pool; settings: DomainSettings };
+  /** Redis-backed rate limits; omitted in tests that don't exercise them. */
+  rateLimit?: { redis: RateLimitStore; limits: RateLimits; now?: () => number };
+  /** Reverse-proxy hops to trust for the client IP (Fastify `trustProxy`); 0 trusts none. */
+  trustProxyHops?: number;
   /** Extra routes registered under /v1 (used by tests). */
   routes?: (app: FastifyInstance) => void | Promise<void>;
 }
@@ -49,6 +55,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return typeof header === 'string' && SAFE_REQUEST_ID.test(header) ? header : randomUUID();
     },
     bodyLimit: 1_048_576,
+    // Trust only the configured number of proxy hops when resolving the client IP.
+    trustProxy: (_address: string, hop: number) => hop < (deps.trustProxyHops ?? 0),
   });
 
   const registry: RegisteredRoute[] = [];
@@ -68,7 +76,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   );
 
   await app.register(errorHandler);
+  if (deps.rateLimit) await app.register(rateLimit, deps.rateLimit);
   await app.register(auth, { store: deps.apiClients });
+  if (deps.domain?.settings.metrics)
+    await app.register(httpMetrics, { metrics: deps.domain.settings.metrics.http });
   if (deps.domain) await app.register(idempotency, { pool: deps.domain.pool });
   await app.register(
     async (v1) => {

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { LocalFsBlobStore } from '@autopilot/storage';
 import type { PublishingSettings } from '@autopilot/domain';
 import { buildApp } from '../src/app.js';
+import { HttpMetrics } from '../src/metrics.js';
 import { captureLogger } from './helpers.js';
 import { validateResponse } from './spec.js';
 
@@ -70,6 +71,7 @@ export async function createHarness(
       pool: db.pool,
       settings: {
         blobs: new LocalFsBlobStore(blobDir),
+        metrics: { http: new HttpMetrics() },
         reportLinks: {
           secret: 'test-report-link-secret-0123456789abcdef',
           baseUrl: 'http://localhost:3000',
@@ -105,8 +107,10 @@ export async function createHarness(
           ? { payload: options.body as Record<string, unknown> | string }
           : {}),
       });
-      const body = res.body ? res.json<T>() : ({} as T);
-      const problems = validateResponse(method, url, res.statusCode, body);
+      const contentType = String(res.headers['content-type'] ?? 'application/json');
+      const json = contentType.startsWith('application/json');
+      const body = !res.body ? ({} as T) : json ? res.json<T>() : (res.body as T);
+      const problems = validateResponse(method, url, res.statusCode, body, contentType);
       if (problems.length) {
         throw new Error(
           `${method} ${url} → ${res.statusCode} violates openapi.yaml:\n  ${problems.join('\n  ')}\nbody: ${res.body}${serverError(lines)}`,

@@ -1,6 +1,6 @@
 # Integration Verification Record
 
-Update this file during Phase 0 and before production.
+Update this file during Phase 0 and before production. Record each production capability per market with its date and evidence, following `docs/RUNBOOK.md#production-capability-verification`. Leave "Not verified" until evidence exists.
 
 | Date | Market | Capability | Status | Evidence URL / artifact | Notes |
 |---|---|---|---|---|---|
@@ -22,3 +22,8 @@ Update this file during Phase 0 and before production.
 | 2026-12-16 | Global | n8n 2.49.9 workflow import and execution against the local API | **Pending** | `n8n/workflows/*.json` | Image pull blocked by the Docker Hub rate limit (`podman login docker.io`). The exports pass static checks against the spec and smoke-tested API calls; import, credential linking and execution are unverified. |
 | 2026-12-16 | Global | Telegram notifications via n8n | **Pending** | `n8n/README.md` | Needs the owner's bot token and chat id; depends on the n8n row above. |
 | 2026-12-16 | macOS/Podman | n8n container reaching the host API at `host.containers.internal` | Verified | Phase 7 check: container `wget` → host API bound to 127.0.0.1 returned `/v1/health` ok | Podman forwards the host gateway to host loopback |
+| 2026-12-16 | Global | Dependency audit (`pnpm audit:deps`) | Verified: 0 advisories | `pnpm audit --json` | Re-run before each release |
+| 2026-12-16 | Global | Secrets in repository and git history | Verified: none found | `packages/config/test/repository-secrets.test.ts`; full `git log -p --all` scan | 9 commits scanned |
+| 2026-12-16 | Global | Backup and restore drill | Verified | `docs/BACKUP-RESTORE.md` | Identical row counts in 19 tables; a tampered backup was refused |
+| 2026-12-16 | Global | Staging smoke on the production build | Verified: all 8 checks passed | `pnpm smoke` (`apps/api/src/cli/smoke.ts`) | Ran as local processes; repeat on the staging host and in containers |
+| 2026-12-16 | Global | API and render load tests | Verified | `docs/LOAD-TESTS.md` | About 1,200 requests/s per API instance; 470–590 videos/h per worker |

@@ -128,6 +128,47 @@ describe('publishing endpoints (PostgreSQL)', () => {
     });
   });
 
+  it('stops one account with its kill switch while publishing is on everywhere else', async () => {
+    // The first test switched publishing on globally; turn on the US market too.
+    const before = await h.call<{ items: Obj[] }>('owner', 'GET', '/v1/controls');
+    const us = before.body.items.find((c) => c.scope === 'market' && c.market === 'US');
+    await h.call('owner', 'PUT', '/v1/controls', {
+      body: {
+        scope: 'market',
+        market: 'US',
+        publishingEnabled: true,
+        reason: 'kill switch test',
+        version: us?.version,
+      },
+    });
+    const off = await h.call('owner', 'PUT', '/v1/controls', {
+      body: { scope: 'account', accountId, publishingEnabled: false, reason: 'kill switch test' },
+    });
+    expect(off.status).toBe(200);
+
+    const id = await publication();
+    const denied = await h.call('automation', 'POST', `/v1/publications/${id}/execute`);
+    expect(denied.status).toBe(403);
+    expect(denied.body.reasons).toEqual([expect.objectContaining({ gate: 'control_switch' })]);
+
+    await h.call('owner', 'PUT', '/v1/controls', {
+      body: {
+        scope: 'account',
+        accountId,
+        publishingEnabled: true,
+        reason: 'kill switch test',
+        version: off.body.version,
+      },
+    });
+    expect((await h.call('automation', 'POST', `/v1/publications/${id}/execute`)).status).toBe(202);
+    const audit = await h.call<{ items: Obj[] }>(
+      'owner',
+      'GET',
+      `/v1/audit-logs?resourceType=control_switch&resourceId=${off.body.id as string}`,
+    );
+    expect(audit.body.items.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('refuses to reconcile a publication that was never submitted', async () => {
     const id = await publication();
     const res = await h.call('owner', 'POST', `/v1/publications/${id}/reconcile`);

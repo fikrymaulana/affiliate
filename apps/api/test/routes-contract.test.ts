@@ -79,6 +79,13 @@ describe('registered routes match openapi.yaml', () => {
     expect(Object.keys(DEFERRED).filter((key) => implemented.has(key))).toEqual([]);
   });
 
+  it('documents rate limiting (429) on every operation except /health', () => {
+    const missing = operations
+      .filter((op) => op.path !== '/health' && !op.responses['429'])
+      .map((op) => `${op.method} ${op.path}`);
+    expect(missing).toEqual([]);
+  });
+
   it('never lets operator_agent write', () => {
     const writes = app.registeredRoutes.filter((r) => r.method !== 'GET');
     expect(writes.filter((r) => r.roles.includes('operator_agent'))).toEqual([]);

@@ -26,6 +26,7 @@ import {
 import * as domain from '@autopilot/domain';
 import { idParam, pageQuery } from '../route.js';
 import { createReportLink } from '../report-links.js';
+import { stateMetrics } from '../metrics.js';
 import { READ_ALL, type RouteKit } from './kit.js';
 
 export function operationsRoutes({ route, pool, settings }: RouteKit): void {
@@ -60,6 +61,24 @@ export function operationsRoutes({ route, pool, settings }: RouteKit): void {
     params: idParam('runId'),
     response: AgentRunDetail,
     handler: ({ params }) => domain.getRun(pool, params.runId),
+  });
+
+  route({
+    method: 'GET',
+    url: '/metrics',
+    roles: ['owner', 'automation'],
+    response: z.string(),
+    handler: async ({ reply }) => {
+      void reply.type('text/plain; version=0.0.4; charset=utf-8');
+      const lines = [
+        ...(settings.metrics?.http.render() ?? []),
+        ...(await stateMetrics(pool, settings.metrics?.queueCounts)),
+        '# HELP autopilot_process_resident_bytes Resident memory of this API process.',
+        '# TYPE autopilot_process_resident_bytes gauge',
+        `autopilot_process_resident_bytes ${process.memoryUsage().rss}`,
+      ];
+      return `${lines.join('\n')}\n`;
+    },
   });
 
   route({

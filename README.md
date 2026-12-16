@@ -17,8 +17,9 @@ Implementation package for a Muse-operated, multi-market TikTok Shop affiliate b
 5. Use `openapi/openapi.yaml` as the API contract.
 6. Start local infrastructure with `podman compose up -d` (or `docker compose up -d`) from the repository root.
 7. Set up the n8n workflows: follow `n8n/README.md` (credentials, import, activation).
-8. Give Claude Code the prompts in `claude-code/` in numerical order.
-9. Configure Muse using `muse/` only after account and connector capabilities are verified.
+8. Deploy and operate with `docs/RUNBOOK.md`; the security review is `docs/THREAT-MODEL.md`.
+9. Give Claude Code the prompts in `claude-code/` in numerical order.
+10. Configure Muse using `muse/` only after account and connector capabilities are verified.
 
 ## Local development
 
@@ -60,6 +61,9 @@ pnpm dev:worker
 | `pnpm build` | Compile every package to `dist/` |
 | `pnpm db:status` | Applied and pending migrations |
 | `pnpm apikey list` / `pnpm apikey revoke --name <name>` | Manage API clients (roles: `owner`, `reviewer`, `automation`) |
+| `pnpm backup` / `pnpm restore --from <dir> --database <new>` | Encrypted backup and verified restore (`docs/BACKUP-RESTORE.md`) |
+| `pnpm smoke` | Staging smoke test against a running deployment (`SMOKE_API_KEY`, `--base`) |
+| `pnpm audit:deps` | Dependency vulnerability audit |
 | `pnpm n8n:build` | Regenerate the n8n workflow exports in `n8n/workflows/` from `packages/n8n-workflows` |
 
 Owner data (products, analytics, orders, commission statements, costs) is imported per market as CSV or JSON:

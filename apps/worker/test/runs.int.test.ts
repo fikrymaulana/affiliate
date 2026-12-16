@@ -211,6 +211,85 @@ describe('deterministic scores from seeded mock data', () => {
 });
 
 describe('end to end through the outbox and BullMQ', () => {
+  /** Runs one discovery through the relay and a real worker; resolves with the final job event. */
+  async function throughQueue(faults: FaultPlan) {
+    const db = await createTestDatabase({ migrate: true });
+    const connection = createRedis(db.config.redis, { forWorker: true, db: 13 });
+    await connection.flushdb();
+    const relay = startOutboxRelay({
+      pool: db.pool,
+      connection,
+      logger,
+      autoStart: false,
+      retryBackoffMs: 50,
+    });
+    const worker = createGuardedWorker(
+      QUEUES.agentRuns,
+      createRunProcessor(deps(db, registry(db, faults))),
+      {
+        pool: db.pool,
+        connection,
+        logger,
+      },
+    );
+    const events = new QueueEvents(QUEUES.agentRuns, {
+      connection: createRedis(db.config.redis, { forWorker: true, db: 13 }),
+    });
+    try {
+      await events.waitUntilReady();
+      const { run } = await start({ pool: db.pool, actor: SYSTEM_ACTOR });
+      await relay.tick();
+      const outcome = await new Promise<'completed' | 'failed'>((resolve) => {
+        events.on('completed', ({ jobId }) => jobId === run.jobId && resolve('completed'));
+        // 'failed' fires per attempt; only the last attempt is final.
+        events.on('failed', ({ jobId }) => {
+          if (jobId !== run.jobId) return;
+          void getJob(db.pool, run.jobId).then(
+            (job) => job.status === 'dead_lettered' && resolve('failed'),
+          );
+        });
+      });
+      const { rows: exceptions } = await db.pool.query<{ category: string }>(
+        `SELECT category FROM exceptions WHERE resource_id = $1`,
+        [run.id],
+      );
+      return {
+        outcome,
+        job: await getJob(db.pool, run.jobId ?? ''),
+        exceptions: exceptions.map((e) => e.category),
+      };
+    } finally {
+      await worker.close();
+      await events.close();
+      await relay.stop();
+      await connection.flushdb();
+      connection.disconnect();
+      await db.drop();
+    }
+  }
+
+  it('retries a run through BullMQ after a rate limit and completes it', async () => {
+    const result = await throughQueue({
+      searchProducts: { kind: 'rate_limited', retryAfterMs: 3_600_000, times: 2 },
+    });
+    expect(result).toMatchObject({
+      outcome: 'completed',
+      job: { status: 'completed', attempts: 3 },
+      exceptions: [],
+    });
+  });
+
+  it('dead-letters a run once every BullMQ attempt has failed, and raises an exception', async () => {
+    const result = await throughQueue({
+      searchProducts: { kind: 'rate_limited', retryAfterMs: 3_600_000 },
+    });
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      job: { status: 'dead_lettered', attempts: 5, error: { code: 'RATE_LIMITED' } },
+      exceptions: ['workflow_failed'],
+    });
+  });
+
   it('a started run is relayed, executed by the guarded worker, and completed', async () => {
     const db = await createTestDatabase({ migrate: true });
     const connection = createRedis(db.config.redis, { forWorker: true, db: 13 });

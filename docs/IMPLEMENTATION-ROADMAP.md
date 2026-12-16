@@ -428,6 +428,42 @@ As specified. Additionally:
 
 **Milestone M3 (staging-ready, mock/manual data):** deployable, observable, safe-by-default.
 
+**Status (2026-12-16): done for engineering; M3 reached except two items that need the owner's machine or accounts.** Publishing stays disabled.
+- [x] **Threat model** (`docs/THREAT-MODEL.md`): 12 threats, including an LLM agent as an API client (prompt injection through product text). The mitigations: `operator_agent` is read-only, seller text is labelled as data, and decisions need human keys. **Dependency audit:** 0 advisories.
+- [x] **Rate limiting** with Redis fixed windows shared by every instance, and no new dependency:
+  - reads and writes per client
+  - public pages and failed authentications per IP
+  - `429 RATE_LIMITED` with `Retry-After`, documented on every operation
+  - fails open if Redis is down
+  - `TRUST_PROXY_HOPS` for a reverse proxy
+- [x] **Secrets:**
+  - Report-link signatures were being written to the request logs. Fixed: the request serializer redacts credential query parameters and drops headers, and a test proves the signature stays out.
+  - A repository scan test covers credential shapes, tracked env files and `.env.example` placeholders. A full-history scan found nothing.
+  - The staging smoke checks service logs for secrets.
+- [x] **Backup and restore** (`pnpm backup` / `pnpm restore`):
+  - The app DB, the n8n DB and `DATA_DIR` (on the host or inside a container), each encrypted with AES-256-GCM, plus a manifest.
+  - `pg_dump` runs in the Postgres container to match the server version.
+  - Restore goes into new databases only, after checksum verification, and checks the ledger against the migration files.
+  - **Drill:** identical row counts in all 19 non-empty tables and byte-identical files; a tampered backup was refused.
+- [x] **Migration rollback strategy:** forward-only. Restore the pre-upgrade backup, or ship a compensating migration (`docs/RUNBOOK.md#rolling-back`).
+- [x] **Queue retry and dead-letter** through real BullMQ: a rate-limited run is retried and completes on attempt 3; a permanently failing one is dead-lettered after 5 attempts with a `workflow_failed` exception. Provider rate-limit tests are already in place since Phase 3.
+- [x] **API contract tests:** every operation is checked against the spec, now per content type (text responses included), with 429 everywhere.
+- [x] **Load tests** (`docs/LOAD-TESTS.md`):
+  - API: about 1,000–1,270 requests/s per instance, p95 19 ms at concurrency 10 and 156 ms at 100, with 0 errors.
+  - Render: 471 videos/h at 1 render, 587 at 2, slower at 3. `WORKER_CONCURRENCY` defaults to 1, with at most 2 per host.
+- [x] **Monitoring:** `GET /v1/metrics` (Prometheus format) and `infra/monitoring/alerts.yml`, with 11 alerts each linked to a runbook section. Tests check that alerts reference only exported metrics and existing runbook anchors. `AutomationSilent` detects n8n being down.
+- [x] **Deployment:**
+  - compose `app` profile: a one-shot `migrate` job, then the API and worker, sharing the `app_data` volume
+  - `docs/RUNBOOK.md`: configuration, first deployment, upgrades, rollback, emergency stop, secret rotation, a section per alert, capability verification, and the conditions before enabling publishing
+- [x] **Staging smoke** (`pnpm smoke`, shipped in the API image): 8 checks, all passing against the production build (`NODE_ENV=production`, mocks refused, publishing off), with no warnings or secrets in the logs.
+- [x] **Account kill switch:** one account switched off is blocked while others publish, and the change is audited.
+- [x] **Checklist** (`checklists/TESTING-AND-DEPLOYMENT.md`) filled in with evidence. The engineering sign-off is done; the owner's sign-off is open.
+- **Open:**
+  - Production capability verification per market: the owner's accounts, recorded in `verification-record.md`.
+  - n8n import and Telegram delivery: needs the Docker Hub login.
+  - Rebuilding and smoke-testing the container images: deferred because the build machine has about 1.4 GB free.
+- **Deferred by decision:** MinIO/S3 (I-6), until a deployment target needs remote storage; `DATA_DIR` is a backed-up volume.
+
 ## 3. Parallel track R: real integrations (owner-driven, optional)
 
 Starts any time after Phase 3 exists, because adapters need the contract-test suite. Each step is gated on evidence recorded in `verification-record.md`.

@@ -18,6 +18,8 @@ export interface WorkerDependencies {
   pool: Pool;
   connection: Redis;
   logger: Logger;
+  /** Jobs processed at once by this worker (default 1). Renders run FFmpeg: see docs/LOAD-TESTS.md. */
+  concurrency?: number;
 }
 
 /**
@@ -33,5 +35,6 @@ export function createGuardedWorker<T, R>(
     !(await getEffectiveSwitches(deps.pool, jobScope(job.data))).jobsEnabled;
   return new Worker<T, R>(queueName, guardProcessor({ isPaused, logger: deps.logger }, processor), {
     connection: deps.connection,
+    concurrency: deps.concurrency ?? 1,
   });
 }

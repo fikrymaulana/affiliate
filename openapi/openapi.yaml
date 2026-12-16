@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.5.0
+  version: 1.6.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -78,6 +78,7 @@ paths:
               schema: { $ref: "#/components/schemas/MarketPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /markets/{marketCode}:
     parameters:
       - $ref: "#/components/parameters/MarketCodePath"
@@ -101,6 +102,7 @@ paths:
               schema: { $ref: "#/components/schemas/Market" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -124,6 +126,7 @@ paths:
               schema: { $ref: "#/components/schemas/AccountPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Accounts]
       operationId: createAccount
@@ -144,6 +147,7 @@ paths:
               schema: { $ref: "#/components/schemas/Account" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /accounts/{accountId}:
@@ -162,6 +166,7 @@ paths:
               schema: { $ref: "#/components/schemas/Account" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Accounts]
@@ -183,6 +188,7 @@ paths:
               schema: { $ref: "#/components/schemas/Account" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -213,6 +219,7 @@ paths:
               schema: { $ref: "#/components/schemas/Account" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -238,6 +245,7 @@ paths:
               schema: { $ref: "#/components/schemas/NichePage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Niches]
       operationId: createNiche
@@ -258,6 +266,7 @@ paths:
               schema: { $ref: "#/components/schemas/Niche" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /niches/{nicheId}:
@@ -283,6 +292,7 @@ paths:
               schema: { $ref: "#/components/schemas/Niche" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
@@ -309,6 +319,7 @@ paths:
               schema: { $ref: "#/components/schemas/CapabilityPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # ------------------------------------------------------------------ Controls
   /controls:
@@ -325,6 +336,7 @@ paths:
               schema: { $ref: "#/components/schemas/ControlSwitchPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     put:
       tags: [Controls]
       operationId: setControl
@@ -346,6 +358,7 @@ paths:
               schema: { $ref: "#/components/schemas/ControlSwitch" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -371,6 +384,7 @@ paths:
               schema: { $ref: "#/components/schemas/ImportBatchPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Imports]
       operationId: createImport
@@ -423,6 +437,7 @@ paths:
               schema: { $ref: "#/components/schemas/ImportBatch" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /imports/{importId}:
@@ -444,6 +459,7 @@ paths:
               schema: { $ref: "#/components/schemas/ImportBatch" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ------------------------------------------------------------------ Products
@@ -475,6 +491,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProductPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Products]
       operationId: createProductObservation
@@ -498,6 +515,7 @@ paths:
               schema: { $ref: "#/components/schemas/Product" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /products/{productId}:
@@ -516,6 +534,7 @@ paths:
               schema: { $ref: "#/components/schemas/Product" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
   /products/{productId}/observations:
     parameters:
@@ -536,6 +555,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProductObservationPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
   /products/{productId}/score:
     parameters:
@@ -560,6 +580,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -582,6 +603,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProductScorePage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ------------------------------------------------------------------ Scoring
@@ -615,6 +637,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProductScorePage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /scoring-models:
     get:
       tags: [Scoring]
@@ -629,6 +652,7 @@ paths:
               schema: { $ref: "#/components/schemas/ScoringModelPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # ------------------------------------------------------------------ Campaigns
   /campaigns:
@@ -652,6 +676,7 @@ paths:
               schema: { $ref: "#/components/schemas/CampaignPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Campaigns]
       operationId: createCampaign
@@ -672,6 +697,7 @@ paths:
               schema: { $ref: "#/components/schemas/Campaign" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /campaigns/{campaignId}:
@@ -690,6 +716,7 @@ paths:
               schema: { $ref: "#/components/schemas/Campaign" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Campaigns]
@@ -712,6 +739,7 @@ paths:
               schema: { $ref: "#/components/schemas/Campaign" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -734,6 +762,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -753,6 +782,7 @@ paths:
               schema: { $ref: "#/components/schemas/CampaignProductPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [Campaigns]
@@ -774,6 +804,7 @@ paths:
               schema: { $ref: "#/components/schemas/CampaignProduct" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -806,6 +837,7 @@ paths:
               schema: { $ref: "#/components/schemas/ContentPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Content]
       operationId: createContent
@@ -826,6 +858,7 @@ paths:
               schema: { $ref: "#/components/schemas/ContentPackage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /content/{contentId}:
@@ -844,6 +877,7 @@ paths:
               schema: { $ref: "#/components/schemas/ContentPackage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Content]
@@ -866,6 +900,7 @@ paths:
               schema: { $ref: "#/components/schemas/ContentPackage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -883,6 +918,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -908,6 +944,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -924,6 +961,7 @@ paths:
               schema: { $ref: "#/components/schemas/ComplianceCheckPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ------------------------------------------------------------------ Videos
@@ -951,6 +989,7 @@ paths:
               schema: { $ref: "#/components/schemas/VideoPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /videos/{videoId}:
     get:
       tags: [Videos]
@@ -967,6 +1006,7 @@ paths:
               schema: { $ref: "#/components/schemas/Video" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ------------------------------------------------------------------ Affiliate links
@@ -994,6 +1034,7 @@ paths:
               schema: { $ref: "#/components/schemas/AffiliateLinkPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [AffiliateLinks]
       operationId: registerAffiliateLink
@@ -1015,6 +1056,7 @@ paths:
               schema: { $ref: "#/components/schemas/AffiliateLink" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1047,6 +1089,7 @@ paths:
               schema: { $ref: "#/components/schemas/PublicationPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Publications]
       operationId: schedulePublication
@@ -1067,6 +1110,7 @@ paths:
               schema: { $ref: "#/components/schemas/Publication" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /publications/{publicationId}:
@@ -1085,6 +1129,7 @@ paths:
               schema: { $ref: "#/components/schemas/Publication" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
   /publications/{publicationId}/execute:
     parameters:
@@ -1100,6 +1145,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403":
           description: One or more gates deny execution (mode, switches, capability, compliance, consent)
           content:
@@ -1121,6 +1167,7 @@ paths:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
@@ -1155,6 +1202,7 @@ paths:
               schema: { $ref: "#/components/schemas/Publication" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1176,6 +1224,7 @@ paths:
               schema: { $ref: "#/components/schemas/Publication" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1202,6 +1251,7 @@ paths:
               schema: { $ref: "#/components/schemas/AnalyticsSnapshotPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Analytics]
       operationId: ingestAnalyticsSnapshot
@@ -1222,6 +1272,7 @@ paths:
               schema: { $ref: "#/components/schemas/AnalyticsSnapshot" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /analytics/summary:
@@ -1259,6 +1310,7 @@ paths:
               schema: { $ref: "#/components/schemas/AnalyticsSummary" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /analytics/orders:
     get:
       tags: [Analytics]
@@ -1283,6 +1335,7 @@ paths:
               schema: { $ref: "#/components/schemas/AffiliateOrderPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # ------------------------------------------------------------------ Costs
   /costs:
@@ -1309,6 +1362,7 @@ paths:
               schema: { $ref: "#/components/schemas/OperatingCostPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Costs]
       operationId: recordCost
@@ -1329,6 +1383,7 @@ paths:
               schema: { $ref: "#/components/schemas/OperatingCost" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -1357,6 +1412,7 @@ paths:
               schema: { $ref: "#/components/schemas/AgentRunPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Agent]
       operationId: startAgentRun
@@ -1382,6 +1438,7 @@ paths:
               schema: { $ref: "#/components/schemas/AgentRun" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /agent/runs/{runId}:
@@ -1403,7 +1460,27 @@ paths:
               schema: { $ref: "#/components/schemas/AgentRunDetail" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /metrics:
+    get:
+      tags: [Operations]
+      operationId: getMetrics
+      x-roles: [owner, automation]
+      summary: Prometheus metrics (text exposition format)
+      description: |
+        HTTP request counts and latency for the answering instance, plus state shared by all
+        instances (runs, outbox backlog, open exceptions, publications, time since each workflow
+        last succeeded, queue job counts). Alert rules: `infra/monitoring/alerts.yml`.
+      responses:
+        "200":
+          description: Metrics
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /jobs/{jobId}:
     get:
       tags: [Jobs]
@@ -1423,6 +1500,7 @@ paths:
               schema: { $ref: "#/components/schemas/Job" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ------------------------------------------------------------------ Reports (operator surface, C-4)
@@ -1447,6 +1525,7 @@ paths:
               schema: { $ref: "#/components/schemas/ReportPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Reports]
       operationId: generateReport
@@ -1467,6 +1546,7 @@ paths:
               schema: { $ref: "#/components/schemas/ReportAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   /reports/{reportId}:
@@ -1488,6 +1568,7 @@ paths:
               schema: { $ref: "#/components/schemas/Report" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
   /reports/{reportId}/links:
     post:
@@ -1518,6 +1599,7 @@ paths:
               schema: { $ref: "#/components/schemas/ReportLink" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /report-views/{reportId}:
@@ -1555,6 +1637,7 @@ paths:
           content:
             text/html:
               schema: { type: string }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # ------------------------------------------------------------------ Exceptions
   /exceptions:
@@ -1585,6 +1668,7 @@ paths:
               schema: { $ref: "#/components/schemas/ExceptionPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
     post:
       tags: [Exceptions]
       operationId: recordAutomationFailure
@@ -1606,6 +1690,7 @@ paths:
               schema: { $ref: "#/components/schemas/OperationalException" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /exceptions/{exceptionId}:
     patch:
@@ -1637,6 +1722,7 @@ paths:
               schema: { $ref: "#/components/schemas/OperationalException" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1668,6 +1754,7 @@ paths:
               schema: { $ref: "#/components/schemas/AuditLogPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
 components:
@@ -1764,6 +1851,15 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     Conflict:
       description: Idempotency-key reuse with a different body, stale version, or invalid state transition
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooManyRequests:
+      description: |
+        Rate limited (`RATE_LIMITED`, retryable). One-minute windows: reads and writes per API
+        client, public pages and failed authentications per IP. `Retry-After` gives the seconds to wait.
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

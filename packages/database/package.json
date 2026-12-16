@@ -18,7 +18,9 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "migrate": "tsx --conditions=autopilot-source src/cli/migrate.ts up",
-    "migrate:status": "tsx --conditions=autopilot-source src/cli/migrate.ts status"
+    "migrate:status": "tsx --conditions=autopilot-source src/cli/migrate.ts status",
+    "backup": "tsx --conditions=autopilot-source src/cli/backup.ts",
+    "restore": "tsx --conditions=autopilot-source src/cli/restore.ts"
   },
   "dependencies": {
     "pg": "8.23.1",

@@ -40,6 +40,22 @@ const EnvSchema = z.object({
   REPORT_LINK_SECRET: z.string().min(32).optional(),
   /** Base URL that signed report links point at (as reached by the browser opening them). */
   PUBLIC_BASE_URL: z.url().optional(),
+  /** API rate limits per minute (per client for reads/writes; per IP for public pages and failed auth). */
+  RATE_LIMIT_READS_PER_MINUTE: z.coerce.number().int().min(1).default(600),
+  RATE_LIMIT_WRITES_PER_MINUTE: z.coerce.number().int().min(1).default(120),
+  RATE_LIMIT_PUBLIC_PER_MINUTE: z.coerce.number().int().min(1).default(60),
+  RATE_LIMIT_AUTH_FAILURES_PER_MINUTE: z.coerce.number().int().min(1).default(20),
+  /** Number of reverse-proxy hops to trust for the client IP (0 = none, the default). */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  /** 32-byte key (hex or base64) that encrypts backups. Keep a copy outside the backed-up host. */
+  BACKUP_ENCRYPTION_KEY: z.string().min(1).optional(),
+  /** Where backups are written. Defaults to <repo>/.backups. */
+  BACKUP_DIR: z.string().min(1).optional(),
+  /** Postgres container whose pg_dump/pg_restore match the server version. */
+  BACKUP_PG_CONTAINER: z.string().min(1).default('affiliate-postgres'),
+  CONTAINER_CLI: z.enum(['podman', 'docker']).default('podman'),
+  /** Runs processed at once per worker process. Renders are CPU-heavy: keep at most 2 per host. */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
 });
 
 export type PublishMode = z.infer<typeof EnvSchema>['PUBLISH_MODE'];
@@ -72,6 +88,20 @@ export interface AppConfig {
   mockProviders: boolean;
   secretsEncryptionKey: string | undefined;
   reportLinks: { secret: string | undefined; baseUrl: string };
+  rateLimits: {
+    readsPerMinute: number;
+    writesPerMinute: number;
+    publicPerMinute: number;
+    authFailuresPerMinute: number;
+  };
+  trustProxyHops: number;
+  workerConcurrency: number;
+  backup: {
+    encryptionKey: string | undefined;
+    dir: string;
+    pgContainer: string;
+    containerCli: 'podman' | 'docker';
+  };
 }
 
 export class ConfigError extends Error {
@@ -133,6 +163,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       secret: e.REPORT_LINK_SECRET,
       baseUrl: (e.PUBLIC_BASE_URL ?? `http://localhost:${e.API_PORT}`).replace(/\/+$/, ''),
     },
+    rateLimits: {
+      readsPerMinute: e.RATE_LIMIT_READS_PER_MINUTE,
+      writesPerMinute: e.RATE_LIMIT_WRITES_PER_MINUTE,
+      publicPerMinute: e.RATE_LIMIT_PUBLIC_PER_MINUTE,
+      authFailuresPerMinute: e.RATE_LIMIT_AUTH_FAILURES_PER_MINUTE,
+    },
+    trustProxyHops: e.TRUST_PROXY_HOPS,
+    workerConcurrency: e.WORKER_CONCURRENCY,
+    backup: {
+      encryptionKey: e.BACKUP_ENCRYPTION_KEY,
+      dir: e.BACKUP_DIR ?? join(findRepoRoot(), '.backups'),
+      pgContainer: e.BACKUP_PG_CONTAINER,
+      containerCli: e.CONTAINER_CLI,
+    },
   };
 }
 
@@ -146,6 +190,10 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     reportLinks: {
       ...config.reportLinks,
       secret: config.reportLinks.secret ? '[REDACTED]' : undefined,
+    },
+    backup: {
+      ...config.backup,
+      encryptionKey: config.backup.encryptionKey ? '[REDACTED]' : undefined,
     },
   };
 }

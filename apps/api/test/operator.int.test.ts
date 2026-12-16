@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   checkCompliance,
+  claimRun,
+  completeRun,
+  startRun,
   createAccount,
   createContent,
   generateReport,
@@ -177,6 +180,10 @@ describe('operator surface (PostgreSQL)', () => {
     });
     const bare = await h.app.inject({ method: 'GET', url: url.pathname });
     expect([tampered.statusCode, unknown.statusCode, bare.statusCode]).toEqual([404, 404, 404]);
+    // The signature is a bearer credential: it must never reach the logs.
+    const sig = url.searchParams.get('sig') ?? '';
+    expect(sig.length).toBeGreaterThan(20);
+    expect(h.logs.join('\n')).not.toContain(sig);
     expect(tampered.body).toBe(bare.body);
 
     const { rows } = await h.db.pool.query(
@@ -214,6 +221,31 @@ describe('operator surface (PostgreSQL)', () => {
       `/v1/exceptions?createdAfter=${encodeURIComponent(watermark)}`,
     );
     expect(later.body.items).toEqual([]);
+  });
+
+  it('exposes Prometheus metrics to owner and automation only, labelled by route pattern', async () => {
+    const run = await startRun(ctx, { workflow: 'product-discovery', market: 'US', input: {} });
+    await claimRun(h.db.pool, run.id);
+    await completeRun(h.db.pool, run.id, {});
+    const res = await h.call<string>('automation', 'GET', '/v1/metrics');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/plain; version=0.0.4; charset=utf-8');
+    const text = res.body;
+    expect(text).toContain(
+      'autopilot_http_requests_total{method="GET",route="/v1/reports/:reportId",status="2xx"}',
+    );
+    expect(text).toMatch(
+      /autopilot_http_request_duration_seconds_bucket\{method="POST",route="\/v1\/reports",le="\+Inf"\} \d+/,
+    );
+    expect(text).toMatch(/^autopilot_exceptions_open\{severity="warning"\} [1-9]/m);
+    expect(text).toMatch(/^autopilot_publications\{status="queued"\} 1$/m);
+    expect(text).toMatch(
+      /^autopilot_workflow_last_success_seconds\{workflow="product-discovery"\} \d+$/m,
+    );
+    expect(text).toMatch(/^autopilot_outbox_pending \d+$/m);
+    // Ids never become label values: the series count stays bounded.
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/);
+    expect((await h.call('operator_agent', 'GET', '/v1/metrics')).status).toBe(403);
   });
 
   it('records an n8n failure as an audited automation_failure exception', async () => {

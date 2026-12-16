@@ -22,7 +22,11 @@
     "dev:api": "pnpm --filter @autopilot/api dev",
     "dev:worker": "pnpm --filter @autopilot/worker dev",
     "apikey": "pnpm --filter @autopilot/api apikey",
-    "n8n:build": "pnpm --filter @autopilot/n8n-workflows build:workflows"
+    "n8n:build": "pnpm --filter @autopilot/n8n-workflows build:workflows",
+    "backup": "pnpm --filter @autopilot/database backup",
+    "restore": "pnpm --filter @autopilot/database restore",
+    "audit:deps": "pnpm audit --audit-level=low",
+    "smoke": "pnpm --filter @autopilot/api smoke"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

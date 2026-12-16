@@ -5,6 +5,7 @@ import type { Pool } from '@autopilot/database';
 import type { BlobStore } from '@autopilot/storage';
 import type { PublishingSettings } from '@autopilot/domain';
 import type { ReportLinkSettings } from '../report-links.js';
+import type { HttpMetrics } from '../metrics.js';
 import { defineRoute, type RegisteredRoute, type RouteSpec } from '../route.js';
 
 export const READ_ALL: readonly ApiRole[] = ['owner', 'reviewer', 'automation', 'operator_agent'];
@@ -16,6 +17,8 @@ export interface DomainSettings {
   publishing: PublishingSettings;
   /** Signing key and base URL for read-only report links. */
   reportLinks: ReportLinkSettings;
+  /** This instance's HTTP metrics, and BullMQ job counts when Redis is available. */
+  metrics?: { http: HttpMetrics; queueCounts?: () => Promise<Record<string, number>> };
 }
 
 /** Binds route registration to one app, pool and registry. */

@@ -53,7 +53,7 @@ const workers: Worker[] = [
         ...(config.media.fontFiles ? { fontFiles: config.media.fontFiles } : {}),
       },
     }),
-    { pool, connection, logger },
+    { pool, connection, logger, concurrency: config.workerConcurrency },
   ),
 ];
 const relay = startOutboxRelay({ pool, connection, logger });

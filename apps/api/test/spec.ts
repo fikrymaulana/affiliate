@@ -72,6 +72,7 @@ export function validateResponse(
   url: string,
   status: number,
   body: unknown,
+  contentType = 'application/json',
 ): string[] {
   const op = matchOperation(method, url);
   if (!op) return [`no operation in openapi.yaml for ${method} ${url}`];
@@ -79,11 +80,14 @@ export function validateResponse(
   if (!response) return [`status ${status} is not documented for ${method} ${op.path}`];
   const ref = response.$ref as string | undefined;
   if (ref) response = spec.components.responses[ref.split('/').pop() ?? ''] ?? {};
-  const schema = (response.content as Record<string, { schema?: Json }> | undefined)?.[
-    'application/json'
-  ]?.schema;
+  const content = response.content as Record<string, { schema?: Json }> | undefined;
+  const type = contentType.split(';')[0]?.trim() ?? '';
+  if (content && !content[type]) {
+    return [`content type ${type} is not documented for ${method} ${op.path} ${status}`];
+  }
+  const schema = content?.[type]?.schema;
   if (!schema) return [];
-  const key = `${method} ${op.path} ${status}`;
+  const key = `${method} ${op.path} ${status} ${type}`;
   if (!cache.has(key)) cache.set(key, ajv.compile(absolutize(schema) as Json));
   const validate = cache.get(key);
   if (!validate || validate(body)) return [];

@@ -154,6 +154,10 @@ Do not render video on the API process. Rendering worker may require separate CP
 
 ## 7. Observability
 
+- `GET /v1/metrics` (owner or automation key) exposes Prometheus metrics. Per instance: request counts and latency by route pattern. Shared: runs, outbox backlog, open exceptions, publications in progress, time since each workflow last succeeded, and queue job counts.
+- Alert rules live in `infra/monitoring/alerts.yml`, each linked to a section of `docs/RUNBOOK.md`. `AutomationSilent` watches for n8n itself going down, which n8n can't report.
+- Logs are structured JSON with a correlation id per request. Request lines carry the method, a redacted URL and the address, never headers.
+
 Every workflow carries:
 - `trace_id`
 - `run_id`
