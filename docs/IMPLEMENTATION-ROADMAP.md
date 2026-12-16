@@ -483,7 +483,7 @@ Exit criteria:
 
 ### Phase 10: Creative Studio
 
-**Status (2026-12-17): built and tested locally; not yet deployed.**
+**Status (2026-12-17): deployed on `kenia` as `973b969` (migration 012 applied); waiting for the owner's `ANTHROPIC_API_KEY`.**
 
 Architecture change, explained to the owner before building (owner's choices: Claude via the API now; finish at Step 8 without stitching clips):
 - **Writer:** a creative-writer interface in `@autopilot/contracts`. The Claude API adapter (`packages/providers/src/anthropic/creative.ts`) is the real one; the mock is used in development and tests. It runs only in the worker, as `creative-generation` runs, and is metered against `AI_MONTHLY_BUDGET_USD`.
@@ -495,7 +495,8 @@ Exit criteria:
 - [x] The whole flow against the real API: evidence, concepts, edit conflict, selection, storyboard, single-scene rewrite, prompts for each tool, history, hand-off, uploads with type sniffing and ranges, roles, budget refusal, clip ownership (`apps/api/test/creative.int.test.ts`).
 - [x] Adapters, timing and normalization, and the Claude adapter's request, pricing and error mapping (`packages/domain/test/creative.test.ts`, `packages/providers/test/anthropic-creative.test.ts`).
 - [x] Dashboard flow including the multipart upload, copy buttons and restoring a version (`apps/web/test/web.int.test.ts`). Headless Chrome check at desktop and phone width in both themes: no console errors, no horizontal overflow, clipboard copy verified.
-- [ ] Deployed on `kenia` with `ANTHROPIC_API_KEY` set, and one real project written with Claude.
+- [x] Deployed on `kenia` as `973b969`: migration 012 applied, all containers healthy, `/creative` behind the login.
+- [ ] `ANTHROPIC_API_KEY` set on `kenia`, and one real project written with Claude.
 
 ## 3. Parallel track R: real integrations (owner-driven, optional)
 
