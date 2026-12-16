@@ -11,6 +11,7 @@ import { catalogRoutes } from './routes/catalog.js';
 import { configRoutes } from './routes/config.js';
 import { contentRoutes } from './routes/content.js';
 import { healthRoutes, type HealthChecks } from './routes/health.js';
+import { IMPORT_BODY_LIMIT, importRoutes } from './routes/imports.js';
 import { routeKit, type DomainSettings } from './routes/kit.js';
 import { operationsRoutes } from './routes/operations.js';
 import { publishingRoutes } from './routes/publishing.js';
@@ -56,6 +57,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     reply.header('x-request-id', request.id);
   });
 
+  // Owner imports may be uploaded as raw CSV.
+  app.addContentTypeParser(
+    'text/csv',
+    { parseAs: 'string', bodyLimit: IMPORT_BODY_LIMIT },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
+
   await app.register(errorHandler);
   await app.register(auth, { store: deps.apiClients });
   if (deps.domain) await app.register(idempotency, { pool: deps.domain.pool });
@@ -69,6 +79,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         contentRoutes(kit);
         publishingRoutes(kit);
         operationsRoutes(kit);
+        importRoutes(kit);
       }
       await deps.routes?.(v1);
     },

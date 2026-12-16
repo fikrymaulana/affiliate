@@ -14,7 +14,13 @@
       "path": "packages/database/tsconfig.build.json"
     },
     {
+      "path": "packages/storage/tsconfig.build.json"
+    },
+    {
       "path": "packages/domain/tsconfig.build.json"
+    },
+    {
+      "path": "packages/providers/tsconfig.build.json"
     },
     {
       "path": "packages/queue/tsconfig.build.json"

@@ -29,6 +29,12 @@ const EnvSchema = z.object({
     .min(1)
     .max(24 * 90)
     .default(72),
+  /** Local evidence and secret storage. Defaults to <repo>/.data. */
+  DATA_DIR: z.string().min(1).optional(),
+  /** Mock providers; default on outside production. Refused in production. */
+  MOCK_PROVIDERS: z.enum(['true', 'false']).optional(),
+  /** 32-byte key (hex or base64) for the encrypted secret store; needed once OAuth tokens exist. */
+  SECRETS_ENCRYPTION_KEY: z.string().min(1).optional(),
 });
 
 export type PublishMode = z.infer<typeof EnvSchema>['PUBLISH_MODE'];
@@ -55,6 +61,9 @@ export interface AppConfig {
   redis: RedisConfig;
   publishMode: PublishMode;
   productFreshnessHours: number;
+  dataDir: string;
+  mockProviders: boolean;
+  secretsEncryptionKey: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -79,6 +88,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
   const e = parsed.data;
+  const mockProviders =
+    e.MOCK_PROVIDERS === undefined ? e.NODE_ENV !== 'production' : e.MOCK_PROVIDERS === 'true';
+  if (mockProviders && e.NODE_ENV === 'production') {
+    throw new ConfigError(['MOCK_PROVIDERS: mock providers must not be enabled in production']);
+  }
   return {
     nodeEnv: e.NODE_ENV,
     logLevel: e.LOG_LEVEL,
@@ -93,6 +107,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     redis: { host: e.REDIS_HOST, port: e.REDIS_PORT, password: e.REDIS_PASSWORD },
     publishMode: e.PUBLISH_MODE,
     productFreshnessHours: e.PRODUCT_FRESHNESS_HOURS,
+    dataDir: e.DATA_DIR ?? join(findRepoRoot(), '.data'),
+    mockProviders,
+    secretsEncryptionKey: e.SECRETS_ENCRYPTION_KEY,
   };
 }
 
@@ -102,6 +119,7 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     ...config,
     postgres: { ...config.postgres, password: '[REDACTED]' },
     redis: { ...config.redis, password: '[REDACTED]' },
+    secretsEncryptionKey: config.secretsEncryptionKey ? '[REDACTED]' : undefined,
   };
 }
 

@@ -504,7 +504,11 @@ export async function listCosts(
  * Records a cost. A cost billed in another currency (e.g. a USD invoice for the ID market) needs
  * its market-currency amount and FX rate before it can count toward net contribution.
  */
-export async function recordCost(ctx: DomainContext, input: OperatingCostInput) {
+export async function recordCost(
+  ctx: DomainContext,
+  input: OperatingCostInput,
+  options: { importBatchId?: string } = {},
+) {
   return withTransaction(ctx.pool, async (tx) => {
     const market = await findMarket(tx, input.market);
     if (
@@ -519,8 +523,9 @@ export async function recordCost(ctx: DomainContext, input: OperatingCostInput) 
     }
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO operating_costs (market_id, category, description, amount, currency, amount_market_currency,
-                                    fx_rate, fx_source, period_start, period_end, source, reference, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+                                    fx_rate, fx_source, period_start, period_end, source, reference, created_by,
+                                    import_batch_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
       [
         market.id,
         input.category,
@@ -535,6 +540,7 @@ export async function recordCost(ctx: DomainContext, input: OperatingCostInput) 
         input.source,
         input.reference ?? null,
         ctx.actor.name,
+        options.importBatchId ?? null,
       ],
     );
     const id = (rows[0] as { id: string }).id;
@@ -547,5 +553,138 @@ export async function recordCost(ctx: DomainContext, input: OperatingCostInput) 
     });
     const { rows: created } = await tx.query<CostRow>(`${COST_SELECT} WHERE c.id = $1`, [id]);
     return toCost(created[0] as CostRow);
+  });
+}
+
+// ---- order and commission-statement observations (imports, provider pulls) --------------------
+
+export interface OrderObservation {
+  accountId: string;
+  provider: string;
+  externalOrderId: string;
+  orderStatus: OrderRow['order_status'];
+  currency: string;
+  productId?: string | undefined;
+  affiliateLinkId?: string | undefined;
+  publicationId?: string | undefined;
+  quantity?: number | undefined;
+  gmv?: string | undefined;
+  estimatedCommission?: string | undefined;
+  settledCommission?: string | undefined;
+  attributionWindow?: string | undefined;
+  orderedAt?: string | undefined;
+  settledAt?: string | undefined;
+  providerUpdatedAt?: string | undefined;
+  observedAt: string;
+  raw?: Record<string, unknown> | undefined;
+}
+
+async function accountMarket(db: Queryable, accountId: string, market: MarketCode) {
+  const { rows } = await db.query<{ market_id: string; market: MarketCode }>(
+    'SELECT a.market_id, m.code AS market FROM accounts a JOIN markets m ON m.id = a.market_id WHERE a.id = $1',
+    [accountId],
+  );
+  const account = rows[0];
+  if (!account) throw missingReference('Account');
+  if (account.market !== market) {
+    throw invalid(
+      'MARKET_MISMATCH',
+      `The account belongs to market ${account.market}, not ${market}.`,
+    );
+  }
+  return account.market_id;
+}
+
+/** Appends an order observation; a later status (e.g. refunded) is a new row, never an edit. */
+export async function recordOrder(
+  ctx: DomainContext,
+  market: MarketCode,
+  input: OrderObservation,
+  options: { importBatchId?: string } = {},
+): Promise<string> {
+  return withTransaction(ctx.pool, async (tx) => {
+    const marketId = await accountMarket(tx, input.accountId, market);
+    assertCurrency(await findMarket(tx, market), input.currency);
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO affiliate_orders (market_id, account_id, provider, external_order_id, product_id, affiliate_link_id,
+                                     publication_id, import_batch_id, order_status, quantity, currency, gmv,
+                                     estimated_commission, settled_commission, attribution_window, ordered_at,
+                                     settled_at, provider_updated_at, raw_evidence, observed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+       RETURNING id`,
+      [
+        marketId,
+        input.accountId,
+        input.provider,
+        input.externalOrderId,
+        input.productId ?? null,
+        input.affiliateLinkId ?? null,
+        input.publicationId ?? null,
+        options.importBatchId ?? null,
+        input.orderStatus,
+        input.quantity ?? null,
+        input.currency,
+        input.gmv ?? null,
+        input.estimatedCommission ?? null,
+        input.settledCommission ?? null,
+        input.attributionWindow ?? null,
+        input.orderedAt ?? null,
+        input.settledAt ?? null,
+        input.providerUpdatedAt ?? null,
+        input.raw ?? {},
+        input.observedAt,
+      ],
+    );
+    return (rows[0] as { id: string }).id;
+  });
+}
+
+export interface StatementObservation {
+  accountId: string;
+  provider: string;
+  externalStatementId?: string | undefined;
+  periodStart: string;
+  periodEnd: string;
+  status: 'estimated' | 'pending' | 'settled' | 'paid' | 'unknown';
+  currency: string;
+  grossCommission?: string | undefined;
+  adjustments?: string | undefined;
+  netCommission?: string | undefined;
+  observedAt: string;
+  raw?: Record<string, unknown> | undefined;
+}
+
+export async function recordCommissionStatement(
+  ctx: DomainContext,
+  market: MarketCode,
+  input: StatementObservation,
+  options: { importBatchId?: string } = {},
+): Promise<string> {
+  return withTransaction(ctx.pool, async (tx) => {
+    const marketId = await accountMarket(tx, input.accountId, market);
+    assertCurrency(await findMarket(tx, market), input.currency);
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO commission_statements (market_id, account_id, provider, external_statement_id, import_batch_id,
+                                          period_start, period_end, status, currency, gross_commission, adjustments,
+                                          net_commission, raw_evidence, observed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+      [
+        marketId,
+        input.accountId,
+        input.provider,
+        input.externalStatementId ?? null,
+        options.importBatchId ?? null,
+        input.periodStart,
+        input.periodEnd,
+        input.status,
+        input.currency,
+        input.grossCommission ?? null,
+        input.adjustments ?? null,
+        input.netCommission ?? null,
+        input.raw ?? {},
+        input.observedAt,
+      ],
+    );
+    return (rows[0] as { id: string }).id;
   });
 }

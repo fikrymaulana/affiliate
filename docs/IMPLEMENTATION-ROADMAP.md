@@ -150,6 +150,42 @@ As specified, plus:
 - One contract-test suite runs against every implementation of each interface. A real adapter added later must pass the same suite.
 - Production-mode guard rejects mock providers.
 
+**Status (2026-12-16): done.**
+- [x] `packages/providers`: the five interfaces from INTEGRATION-CONTRACTS, a shared capability vocabulary (`CAPABILITY`), and a `ProviderError` with failure classes.
+  - Retryable: `transient`, `rate_limited`.
+  - Never retried: `unauthorized`, `scope_not_approved`, `not_supported`, `invalid_request`, and `uncertain`, which must be reconciled instead.
+- [x] Mocks for all five interfaces:
+  - deterministic from a seed
+  - mock evidence with `.invalid` URLs
+  - fault injection per method with failure counts
+  - `uncertain` performs the effect before failing
+  - publishing defaults mirror an unaudited app: draft available, direct pending approval, product association not supported
+- [x] Manual adapters (C-1) split into `ManualCatalogProvider` and `ManualAnalyticsProvider`. Both are `push` adapters, which discovery must not re-ingest.
+- [x] Contract suites in `@autopilot/providers/testing` pass for every mock, for a mock with no access (each optional call must fail explicitly), and for the manual adapters against Postgres.
+- [x] Owner imports: `POST/GET /imports`, CSV or JSON, all five kinds.
+  - One transaction with one savepoint per row. Rejected rows are reported with reasons.
+  - Unknown columns reject the file.
+  - `observedAt` is required for evidence rows.
+  - The raw file is kept in the blob store.
+  - An identical re-upload returns the first batch.
+  - Migration 006 makes overlapping exports idempotent.
+- [x] Capability registry and sync (worker startup, then hourly):
+  - declared TikTok and Muse statuses with evidence URLs from INTEGRATION-GAPS §6
+  - a provider whose check fails keeps its last known rows
+  - providers no longer configured lose their rows
+- [x] Retry helper and circuit breaker. Caller errors don't trip the breaker.
+- [x] `EncryptedFileSecretStore`:
+  - AES-256-GCM, with the reference bound as associated data
+  - files are 0600
+  - detects a wrong key and tampering
+- [x] Production guard in two places: config refuses `MOCK_PROVIDERS=true`, and the registry refuses mocks. Verified by running the production images.
+- [x] `packages/storage`: a content-addressed local blob store, protected against path traversal.
+- [x] Fixed a Phase 2 regression: the Dockerfile's per-package manifest list was missing new packages, so image builds would fail. It now copies the workspace.
+- [x] 287 unit and 111 integration tests pass. An end-to-end smoke test of the production images passed.
+- Notes for later phases:
+  - Mock publishing state is in memory (Phase 6 needs reconciliation across restarts).
+  - In containers, `DATA_DIR` must be a mounted volume.
+
 ### Phase 4: Product intelligence (`claude-code/04`)
 - Ingestion job: provider → normalizer → observation (append) → product head upsert.
 - Freshness policy per market (configurable TTL). Stale products are excluded from campaign selection.

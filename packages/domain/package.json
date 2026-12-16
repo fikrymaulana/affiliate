@@ -17,7 +17,8 @@
     "@autopilot/contracts": "workspace:*",
     "@autopilot/database": "workspace:*",
     "@autopilot/observability": "workspace:*",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@autopilot/storage": "workspace:*"
   },
   "devDependencies": {
     "@autopilot/config": "workspace:*"

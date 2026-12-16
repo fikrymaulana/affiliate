@@ -117,3 +117,4 @@ export type PublishMode = z.infer<typeof PublishMode>;
 export type CapabilityStatus = z.infer<typeof CapabilityStatus>;
 export type PublicationStatus = z.infer<typeof PublicationStatus>;
 export type ApiRole = z.infer<typeof ApiRole>;
+export type ImportKind = z.infer<typeof ImportKind>;

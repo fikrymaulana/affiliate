@@ -47,3 +47,25 @@ describe('describeConfig', () => {
     expect(text).toContain('[REDACTED]');
   });
 });
+
+describe('provider settings', () => {
+  it('enables mock providers by default outside production only', () => {
+    expect(loadConfig({ ...base, NODE_ENV: 'development' }).mockProviders).toBe(true);
+    expect(loadConfig({ ...base, NODE_ENV: 'production', DATA_DIR: '/data' }).mockProviders).toBe(
+      false,
+    );
+  });
+
+  it('refuses mock providers in production', () => {
+    expect(() =>
+      loadConfig({ ...base, NODE_ENV: 'production', MOCK_PROVIDERS: 'true', DATA_DIR: '/data' }),
+    ).toThrow(/must not be enabled in production/);
+  });
+
+  it('redacts the secrets key', () => {
+    const text = JSON.stringify(
+      describeConfig(loadConfig({ ...base, SECRETS_ENCRYPTION_KEY: 'k'.repeat(64) })),
+    );
+    expect(text).not.toContain('k'.repeat(64));
+  });
+});

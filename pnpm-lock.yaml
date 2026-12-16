@@ -217,9 +217,15 @@ importers:
       '@autopilot/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@autopilot/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@autopilot/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      '@autopilot/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -244,9 +250,15 @@ importers:
       '@autopilot/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@autopilot/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@autopilot/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      '@autopilot/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       bullmq:
         specifier: 6.7.10
         version: 6.7.10(ioredis@6.1.0)(pg@8.23.1)
@@ -297,6 +309,9 @@ importers:
       '@autopilot/observability':
         specifier: workspace:*
         version: link:../observability
+      '@autopilot/storage':
+        specifier: workspace:*
+        version: link:../storage
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -310,6 +325,28 @@ importers:
       pino:
         specifier: 10.4.0
         version: 10.4.0
+
+  packages/providers:
+    dependencies:
+      '@autopilot/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@autopilot/database':
+        specifier: workspace:*
+        version: link:../database
+      '@autopilot/observability':
+        specifier: workspace:*
+        version: link:../observability
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@autopilot/config':
+        specifier: workspace:*
+        version: link:../config
+      '@autopilot/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/queue:
     dependencies:
@@ -325,6 +362,8 @@ importers:
       ioredis:
         specifier: 6.1.0
         version: 6.1.0
+
+  packages/storage: {}
 
 packages:
 

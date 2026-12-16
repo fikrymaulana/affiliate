@@ -35,7 +35,10 @@ export interface RouteSpec<
   query?: Q;
   body?: B;
   response: R;
-  status?: number;
+  /** Success status, or a function of the handler result (e.g. 201 created vs 200 existing). */
+  status?: number | ((result: z.input<R>) => number);
+  /** Overrides the app body limit for this route (bytes). */
+  bodyLimit?: number;
   handler: (ctx: HandlerContext<P, Q, B>) => Promise<z.input<R>>;
 }
 
@@ -78,6 +81,7 @@ export function defineRoute<
     method: spec.method,
     url: spec.url,
     config: { roles: spec.roles },
+    ...(spec.bodyLimit ? { bodyLimit: spec.bodyLimit } : {}),
     handler: async (request, reply) => {
       const principal = request.principal;
       if (!principal)
@@ -98,7 +102,8 @@ export function defineRoute<
       });
       const checked = spec.response.safeParse(result);
       if (!checked.success) throw new ResponseContractError(spec.url, checked.error.issues);
-      return reply.status(spec.status ?? 200).send(checked.data);
+      const status = typeof spec.status === 'function' ? spec.status(result) : (spec.status ?? 200);
+      return reply.status(status).send(checked.data);
     },
   });
 }

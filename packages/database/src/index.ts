@@ -20,7 +20,7 @@ export {
   toPage,
   withTransaction,
 } from './sql.js';
-export type { KeysetOptions, KeysetRow, Page, PageRequest, Queryable } from './sql.js';
+export type { KeysetOptions, KeysetRow, Page, PageRequest, Queryable, TransactionSource } from './sql.js';
 export { combineSwitches, getEffectiveSwitches } from './control-switches.js';
 export type { EffectiveSwitches, SwitchRow, SwitchScope } from './control-switches.js';
 export {

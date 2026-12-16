@@ -61,6 +61,15 @@ pnpm dev:worker
 | `pnpm db:status` | Applied and pending migrations |
 | `pnpm apikey list` / `pnpm apikey revoke --name <name>` | Manage API clients (roles: `owner`, `reviewer`, `automation`) |
 
+Owner data (products, analytics, orders, commission statements, costs) is imported per market as CSV or JSON:
+
+```bash
+curl -H "Authorization: Bearer $OWNER_KEY" -H 'Idempotency-Key: import-2026-12-16-1' -H 'content-type: text/csv' \
+  --data-binary @products.csv 'http://127.0.0.1:3000/v1/imports?market=ID&kind=products&sourceName=products.csv'
+```
+
+Each row is validated against the market; rejected rows are listed in the response with the reason. Product, analytics, order and statement rows need an `observedAt` timestamp. Accepted columns: `IMPORT_COLUMNS` in `packages/domain/src/imports.ts`.
+
 Container images: see the header of `Dockerfile` (`podman build --format docker --target api|worker`).
 
 Source layout:
@@ -71,6 +80,9 @@ apps/worker         BullMQ workers (registered from Phase 3), kill-switch guard
 packages/config     Environment validation
 packages/contracts  Zod schemas mirroring openapi/openapi.yaml
 packages/database   Pool, migration runner, control switches, API clients
+packages/domain     Data access and business rules per aggregate, owner imports
+packages/providers  Provider interfaces, mock and manual adapters, contract suites, capability registry, secret store
+packages/storage    Content-addressed blob storage (local; S3 in Phase 5)
 packages/observability  Structured logging with secret redaction, AppError
 packages/queue      Redis connection, kill-switch processor guard
 ```

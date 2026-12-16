@@ -1,15 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { tmpdir } from 'node:os';
 import { createPool } from '@autopilot/database';
+import { LocalFsBlobStore } from '@autopilot/storage';
 import { buildApp } from '../src/app.js';
 import { captureLogger, fakeStore } from './helpers.js';
 import { operations } from './spec.js';
 
 /** Spec operations whose behaviour belongs to a later phase, with the phase that adds them. */
 const DEFERRED: Record<string, string> = {
-  'GET /imports': 'Phase 3 (owner imports)',
-  'POST /imports': 'Phase 3 (owner imports)',
-  'GET /imports/{importId}': 'Phase 3 (owner imports)',
   'POST /products/{productId}/score': 'Phase 4 (scoring)',
   'POST /campaigns/{campaignId}/plan': 'Phase 4 (planning)',
   'GET /jobs/{jobId}': 'Phase 4 (job status)',
@@ -34,7 +33,10 @@ describe('registered routes match openapi.yaml', () => {
       logger: captureLogger().logger,
       apiClients: fakeStore(),
       health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
-      domain: { pool, settings: { catalog: { freshnessHours: 72 } } },
+      domain: {
+        pool,
+        settings: { catalog: { freshnessHours: 72 }, blobs: new LocalFsBlobStore(tmpdir()) },
+      },
     });
     await app.ready();
   });

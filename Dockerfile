@@ -2,6 +2,7 @@
 #   podman build --format docker --target api    -t affiliate-autopilot-api .
 #   podman build --format docker --target worker -t affiliate-autopilot-worker .
 # `--format docker` keeps HEALTHCHECK; Podman's default OCI format drops it.
+# Mount a volume at DATA_DIR (default /app/.data): import evidence is written there.
 # Migrations run from the api image:
 #   podman run --rm --env-file .env -e POSTGRES_HOST=<host> affiliate-autopilot-api \
 #     node packages/database/dist/cli/migrate.js up
@@ -11,18 +12,12 @@ RUN npm install --global pnpm@12.14.0
 WORKDIR /app
 
 FROM base AS build
-# Manifests first so dependency installation is cached independently of source changes.
+# The whole workspace is copied before installing: a per-package manifest list goes stale whenever
+# a package is added, which breaks the build.
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json tsconfig.build.json ./
-COPY apps/api/package.json apps/api/
-COPY apps/worker/package.json apps/worker/
-COPY packages/config/package.json packages/config/
-COPY packages/contracts/package.json packages/contracts/
-COPY packages/database/package.json packages/database/
-COPY packages/observability/package.json packages/observability/
-COPY packages/queue/package.json packages/queue/
-RUN pnpm install --frozen-lockfile
 COPY apps ./apps
 COPY packages ./packages
+RUN pnpm install --frozen-lockfile
 RUN pnpm build \
  && pnpm install --frozen-lockfile --prod \
  && find apps packages -mindepth 2 -maxdepth 2 \( -name src -o -name test -o -name 'tsconfig*.json' \) -exec rm -rf {} + \

@@ -2,22 +2,46 @@ import type { Worker } from 'bullmq';
 import { describeConfig, loadConfig, loadDotEnv } from '@autopilot/config';
 import { createPool, getEffectiveSwitches } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
+import { createProviderRegistry, syncCapabilities } from '@autopilot/providers';
 import { createRedis } from '@autopilot/queue';
 import { startOutboxRelay } from './outbox-relay.js';
+
+const CAPABILITY_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 
 loadDotEnv();
 const config = loadConfig();
 const logger = createLogger({ service: 'worker', level: config.logLevel });
 const pool = createPool(config.postgres, { applicationName: 'worker' });
 const connection = createRedis(config.redis, { forWorker: true });
+const providers = createProviderRegistry({
+  pool,
+  nodeEnv: config.nodeEnv,
+  mockProviders: config.mockProviders,
+});
 
-// Queue workers are registered here from Phase 3 onwards via createGuardedWorker().
+// Queue workers are registered here from Phase 4 onwards via createGuardedWorker().
 const workers: Worker[] = [];
 const relay = startOutboxRelay({ pool, connection, logger });
 
+const syncProviderCapabilities = async () => {
+  try {
+    logger.info(await syncCapabilities(pool, providers, logger), 'provider capabilities synced');
+  } catch (error) {
+    logger.error({ err: error }, 'provider capability sync failed');
+  }
+};
+
 logger.info({ config: describeConfig(config) }, 'starting worker');
+await syncProviderCapabilities();
+const capabilityTimer = setInterval(
+  () => void syncProviderCapabilities(),
+  CAPABILITY_SYNC_INTERVAL_MS,
+);
 const switches = await getEffectiveSwitches(pool);
-logger.info({ switches, queues: workers.map((w) => w.name) }, 'worker ready');
+logger.info(
+  { switches, queues: workers.map((w) => w.name), mockProviders: config.mockProviders },
+  'worker ready',
+);
 if (!switches.jobsEnabled) logger.warn('global jobs switch is off; jobs will be deferred');
 
 let shuttingDown = false;
@@ -25,6 +49,7 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, 'shutting down');
+  clearInterval(capabilityTimer);
   await relay.stop();
   await Promise.allSettled(workers.map((worker) => worker.close()));
   await Promise.allSettled([pool.end(), connection.quit()]);

@@ -406,7 +406,8 @@ export async function recordObservation(
          (product_id, market_id, currency, observed_price, commission_rate, commission_fixed, rating,
           review_count, sales_indicator, availability, source_url, evidence_type, raw_evidence,
           import_batch_id, observed_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       ON CONFLICT (product_id, observed_at, source_url, evidence_type) DO NOTHING`,
       [
         productId,
         market.id,

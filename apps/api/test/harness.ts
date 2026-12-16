@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { PgApiClientStore, type ApiClientRole } from '@autopilot/database';
 import { createTestDatabase, type TestDatabase } from '@autopilot/database/testing';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LocalFsBlobStore } from '@autopilot/storage';
 import { buildApp } from '../src/app.js';
 import { captureLogger } from './helpers.js';
 import { validateResponse } from './spec.js';
@@ -11,6 +15,8 @@ export interface CallOptions {
   body?: unknown;
   /** Explicit Idempotency-Key. Writes get a fresh random key when omitted; `null` sends none. */
   idempotencyKey?: string | null;
+  /** Sends `body` as-is with this content type (e.g. text/csv) instead of JSON. */
+  contentType?: string;
 }
 
 export interface CallResult<T = Record<string, unknown>> {
@@ -23,6 +29,8 @@ export interface Harness {
   db: TestDatabase;
   app: FastifyInstance;
   logs: string[];
+  /** Directory of the local blob store used for import evidence. */
+  blobDir: string;
   /** Calls the API as a role. Every response is validated against openapi.yaml. */
   call<T = Record<string, unknown>>(
     role: ApiClientRole,
@@ -49,12 +57,16 @@ export async function createHarness(): Promise<Harness> {
   for (const role of ['owner', 'reviewer', 'automation', 'operator_agent'] as const) {
     keys[role] = (await store.create(`${role}-test`, role)).key;
   }
+  const blobDir = await mkdtemp(join(tmpdir(), 'aa-blobs-'));
   const { lines, logger } = captureLogger();
   const app = await buildApp({
     logger,
     apiClients: store,
     health: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
-    domain: { pool: db.pool, settings: { catalog: { freshnessHours: 72 } } },
+    domain: {
+      pool: db.pool,
+      settings: { catalog: { freshnessHours: 72 }, blobs: new LocalFsBlobStore(blobDir) },
+    },
   });
   await app.ready();
 
@@ -62,16 +74,20 @@ export async function createHarness(): Promise<Harness> {
     db,
     app,
     logs: lines,
+    blobDir,
     async call<T>(role: ApiClientRole, method: string, url: string, options: CallOptions = {}) {
       const headers: Record<string, string> = { authorization: `Bearer ${keys[role]}` };
       if (method !== 'GET' && options.idempotencyKey !== null) {
         headers['idempotency-key'] = options.idempotencyKey ?? `test-${randomUUID()}`;
       }
+      if (options.contentType) headers['content-type'] = options.contentType;
       const res = await app.inject({
         method: method as 'GET',
         url,
         headers,
-        ...(options.body !== undefined ? { payload: options.body as Record<string, unknown> } : {}),
+        ...(options.body !== undefined
+          ? { payload: options.body as Record<string, unknown> | string }
+          : {}),
       });
       const body = res.body ? res.json<T>() : ({} as T);
       const problems = validateResponse(method, url, res.statusCode, body);
@@ -85,6 +101,7 @@ export async function createHarness(): Promise<Harness> {
     async close() {
       await app.close();
       await db.drop();
+      await rm(blobDir, { recursive: true, force: true });
     },
   };
 }

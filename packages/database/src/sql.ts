@@ -4,8 +4,32 @@ import type { Pool, PoolClient } from './pool.js';
 /** Anything that can run a query: the pool, or a client inside a transaction. */
 export type Queryable = Pick<Pool, 'query'> | PoolClient;
 
-export async function withTransaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+/** A pool, or a client already inside a transaction (writes then nest as savepoints). */
+export type TransactionSource = Pool | PoolClient;
+
+const isClient = (db: TransactionSource): db is PoolClient =>
+  typeof (db as Partial<PoolClient>).release === 'function';
+
+let savepoints = 0;
+
+/**
+ * Runs `fn` in a transaction. Given a client that is already inside a transaction, it runs in a
+ * savepoint instead, so a failure undoes only this unit of work (used by row-by-row imports).
+ */
+export async function withTransaction<T>(db: TransactionSource, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  if (isClient(db)) {
+    const name = `sp_${(savepoints += 1)}`;
+    await db.query(`SAVEPOINT ${name}`);
+    try {
+      const result = await fn(db);
+      await db.query(`RELEASE SAVEPOINT ${name}`);
+      return result;
+    } catch (error) {
+      await db.query(`ROLLBACK TO SAVEPOINT ${name}`).catch(() => undefined);
+      throw error;
+    }
+  }
+  const client = await db.connect();
   try {
     await client.query('BEGIN');
     const result = await fn(client);

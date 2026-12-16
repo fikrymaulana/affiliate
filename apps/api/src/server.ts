@@ -2,6 +2,8 @@ import { describeConfig, loadConfig, loadDotEnv } from '@autopilot/config';
 import { createPool, PgApiClientStore, pingDatabase } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
 import { createRedis, pingRedis } from '@autopilot/queue';
+import { LocalFsBlobStore } from '@autopilot/storage';
+import { join } from 'node:path';
 import { buildApp } from './app.js';
 
 loadDotEnv();
@@ -14,7 +16,13 @@ const app = await buildApp({
   logger,
   apiClients: new PgApiClientStore(pool),
   health: { database: () => pingDatabase(pool), redis: () => pingRedis(redis) },
-  domain: { pool, settings: { catalog: { freshnessHours: config.productFreshnessHours } } },
+  domain: {
+    pool,
+    settings: {
+      catalog: { freshnessHours: config.productFreshnessHours },
+      blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
+    },
+  },
 });
 
 let shuttingDown = false;

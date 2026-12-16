@@ -1,5 +1,5 @@
 import type { ApiRole, MarketCode } from '@autopilot/contracts';
-import type { Pool, Queryable } from '@autopilot/database';
+import type { Queryable, TransactionSource } from '@autopilot/database';
 import { AppError } from '@autopilot/observability';
 
 export type ActorType = ApiRole | 'system' | 'provider';
@@ -12,7 +12,8 @@ export interface Actor {
 }
 
 export interface DomainContext {
-  pool: Pool;
+  /** The pool, or a client inside a transaction; writes then run as savepoints within it. */
+  pool: TransactionSource;
   actor: Actor;
   traceId?: string | undefined;
 }
