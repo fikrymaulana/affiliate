@@ -28,6 +28,9 @@ Production loads configuration from the environment only; `.env` is read in deve
 | `N8N_ENCRYPTION_KEY` | Encrypts n8n credentials. Back it up with the other keys. |
 | `TRUST_PROXY_HOPS` | `1` behind one reverse proxy |
 | `RATE_LIMIT_*` | Defaults: 600 reads and 120 writes per client per minute; 60 public page views and 20 failed authentications per IP per minute |
+| `ANTHROPIC_API_KEY` | The Creative Studio writer (Claude API). Without it, writing concepts and storyboards fails in production; everything else works. The worker uses it; keep it out of logs and backups of `.env` you share. |
+| `CREATIVE_MODEL`, `CREATIVE_EFFORT` | Defaults `claude-opus-5-5` and `medium`. |
+| `AI_MONTHLY_BUDGET_USD` | Default 10. Writer runs are refused once the month's metered AI spend reaches it. |
 | `WORKER_CONCURRENCY` | Default 1. At most 2 per host while videos are rendered (see `docs/LOAD-TESTS.md`). |
 
 ## First deployment
@@ -102,6 +105,14 @@ Daily, plus before every upgrade: `pnpm backup` (`docs/BACKUP-RESTORE.md`). Copy
 - **Sessions:** 12 hours. Logging out, changing a password or disabling a user revokes the session in the API at once. Rotating `WEB_SESSION_SECRET` (then `podman compose --profile app up -d web`) logs everyone out.
 - **Locked out:** ten wrong passwords lock that username for 15 minutes. Wait, or reset the password with `set-password`.
 - **Configuration:** the container gets only `WEB_*`, `NODE_ENV`, `LOG_LEVEL` and `TRUST_PROXY_HOPS`; it never receives database or Redis secrets.
+
+### Creative Studio
+
+`/creative` in the dashboard (see `docs/CREATIVE-STUDIO.md`). The writer runs in the worker, so check `affiliate-worker` logs when a project stays on "The writer is working".
+- **"No creative writer is configured":** set `ANTHROPIC_API_KEY` in `.env`, then `systemctl --user restart affiliate-autopilot`.
+- **`AI_BUDGET_REACHED`:** this month's spend is in `GET /v1/costs` (category `content_generation`). Raise `AI_MONTHLY_BUDGET_USD` or wait for the next month.
+- **A stuck project:** the page stops waiting when the run ends. If the worker died mid-run, a new request is accepted as soon as that run is no longer `queued` or `running` in `agent_runs`.
+- **Files:** stored under the blob store's `creative/` prefix and included in backups like every other blob.
 
 ## Emergency stop
 

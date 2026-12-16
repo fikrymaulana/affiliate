@@ -15,7 +15,13 @@ import { MockAnalyticsProvider } from './mock/analytics.js';
 import { MockContentProvider } from './mock/content.js';
 import { MockMediaProvider } from './mock/media.js';
 import { MockPublishingProvider } from './mock/publishing.js';
-import type { Capability } from './types.js';
+import type { CreativeWriter } from '@autopilot/contracts';
+import { AnthropicCreativeWriter, type CreativeEffort } from './anthropic/creative.js';
+import { MockCreativeWriter } from './mock/creative.js';
+import type { Capability, ProviderInfo } from './types.js';
+
+export type CreativeWriterProvider = CreativeWriter &
+  ProviderInfo & { getCapabilities(): Promise<Capability[]> };
 
 export interface ProviderRegistry {
   affiliate: AffiliateMarketplaceProvider[];
@@ -23,6 +29,8 @@ export interface ProviderRegistry {
   analytics: AnalyticsProvider[];
   media: MediaGenerationProvider[];
   content: ContentGenerationProvider[];
+  /** Creative Studio writers; the first one is used. */
+  creative: CreativeWriterProvider[];
 }
 
 export class MockProviderInProductionError extends Error {
@@ -41,6 +49,8 @@ export function createProviderRegistry(options: {
   nodeEnv: 'development' | 'test' | 'production';
   mockProviders: boolean;
   seed?: string;
+  /** Claude API settings; the Creative Studio has a real writer only when a key is set. */
+  anthropic?: { apiKey: string; model?: string | undefined; effort?: CreativeEffort | undefined };
 }): ProviderRegistry {
   if (options.mockProviders && options.nodeEnv === 'production')
     throw new MockProviderInProductionError();
@@ -58,6 +68,10 @@ export function createProviderRegistry(options: {
     ],
     media: mocks ? [new MockMediaProvider()] : [],
     content: mocks ? [new MockContentProvider()] : [],
+    creative: [
+      ...(options.anthropic ? [new AnthropicCreativeWriter(options.anthropic)] : []),
+      ...(mocks ? [new MockCreativeWriter()] : []),
+    ],
   };
 }
 
@@ -131,7 +145,7 @@ export async function syncCapabilities(
     for (const account of accounts)
       await collect(p.id, () => p.getCapabilities(account.id, account.market));
   }
-  for (const p of [...registry.media, ...registry.content])
+  for (const p of [...registry.media, ...registry.content, ...registry.creative])
     await collect(p.id, () => p.getCapabilities());
 
   const declared = new Map<string, Map<string, Row>>();

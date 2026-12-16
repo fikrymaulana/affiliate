@@ -4,7 +4,14 @@ import type { Session } from './session.js';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type NavKey =
-  'overview' | 'products' | 'content' | 'publications' | 'campaigns' | 'exceptions' | 'reports';
+  | 'overview'
+  | 'products'
+  | 'creative'
+  | 'content'
+  | 'publications'
+  | 'campaigns'
+  | 'exceptions'
+  | 'reports';
 
 export interface Flash {
   kind: 'ok' | 'error';
@@ -24,6 +31,7 @@ export interface PageContext {
 const NAV: { key: NavKey; href: string; label: string }[] = [
   { key: 'overview', href: '/', label: 'Overview' },
   { key: 'products', href: '/products', label: 'Products' },
+  { key: 'creative', href: '/creative', label: 'Creative Studio' },
   { key: 'content', href: '/content', label: 'Content' },
   { key: 'publications', href: '/publications', label: 'Publications' },
   { key: 'campaigns', href: '/campaigns', label: 'Campaigns' },
@@ -31,7 +39,12 @@ const NAV: { key: NavKey; href: string; label: string }[] = [
   { key: 'reports', href: '/reports', label: 'Reports' },
 ];
 
-function head(title: string, theme: Theme, assets: PageContext['assets']): Html {
+function head(
+  title: string,
+  theme: Theme,
+  assets: PageContext['assets'],
+  refreshSeconds?: number,
+): Html {
   // The document is opened here and closed by `page`/`loginPage`; keep it one fragment.
   return html`<!doctype html>
 <html lang="en"${theme === 'system' ? '' : html` data-theme="${theme}"`}>
@@ -39,7 +52,12 @@ function head(title: string, theme: Theme, assets: PageContext['assets']): Html 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>${title} · Affiliate Autopilot</title>
+${
+  refreshSeconds
+    ? html`<meta http-equiv="refresh" content="${refreshSeconds}">
+`
+    : ''
+}<title>${title} · Affiliate Autopilot</title>
 <link rel="stylesheet" href="${assets.css}">
 <script src="${assets.js}" defer></script>
 </head>`;
@@ -91,7 +109,7 @@ export function actionButton(
 
 export function page(
   ctx: PageContext,
-  options: { title: string; nav: NavKey | null },
+  options: { title: string; nav: NavKey | null; refreshSeconds?: number },
   body: Part,
 ): string {
   const { session } = ctx;
@@ -100,7 +118,7 @@ export function page(
     hour: '2-digit',
     minute: '2-digit',
   });
-  return html`${head(options.title, ctx.theme, ctx.assets)}
+  return html`${head(options.title, ctx.theme, ctx.assets, options.refreshSeconds)}
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">

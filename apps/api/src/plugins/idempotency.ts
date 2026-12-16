@@ -19,6 +19,9 @@ const ABANDONED_AFTER = '5 minutes';
 
 /** JSON with sorted object keys, so semantically equal bodies hash equally. */
 export function canonicalJson(value: unknown): string {
+  // Uploaded files are hashed, not serialized byte by byte.
+  if (Buffer.isBuffer(value))
+    return JSON.stringify(`sha256:${createHash('sha256').update(value).digest('hex')}`);
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)

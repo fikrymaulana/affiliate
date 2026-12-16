@@ -36,6 +36,7 @@ function registry(db: TestDatabase, faults?: FaultPlan): ProviderRegistry {
     analytics: [],
     media: [],
     content: [],
+    creative: [],
   };
 }
 
@@ -46,6 +47,7 @@ function deps(db: TestDatabase, providers = registry(db)): RunDeps {
     logger,
     discoveryLimit: 100,
     breakers: new Map<string, CircuitBreaker>(),
+    aiMonthlyBudgetUsd: 10,
     blobs: new LocalFsBlobStore(tmpdir()),
     media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
     publishing: {

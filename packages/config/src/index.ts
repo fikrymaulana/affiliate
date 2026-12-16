@@ -55,6 +55,15 @@ const EnvSchema = z.object({
   BACKUP_PG_CONTAINER: z.string().min(1).default('affiliate-postgres'),
   CONTAINER_CLI: z.enum(['podman', 'docker']).default('podman'),
   /** Runs processed at once per worker process. Renders are CPU-heavy: keep at most 2 per host. */
+  /** Claude API key for the Creative Studio writer. Without it the studio can't write in production. */
+  ANTHROPIC_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  CREATIVE_MODEL: z
+    .string()
+    .regex(/^claude-[a-z0-9-]+$/)
+    .default('claude-opus-5-5'),
+  CREATIVE_EFFORT: z.enum(['low', 'medium', 'high']).default('medium'),
+  /** Monthly cap on metered AI writing costs, in USD. Requests are refused once it is reached. */
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(10_000).default(10),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
 });
 
@@ -96,6 +105,12 @@ export interface AppConfig {
   };
   trustProxyHops: number;
   workerConcurrency: number;
+  creative: {
+    anthropicApiKey: string | undefined;
+    model: string;
+    effort: 'low' | 'medium' | 'high';
+    monthlyBudgetUsd: number;
+  };
   backup: {
     encryptionKey: string | undefined;
     dir: string;
@@ -171,6 +186,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     trustProxyHops: e.TRUST_PROXY_HOPS,
     workerConcurrency: e.WORKER_CONCURRENCY,
+    creative: {
+      anthropicApiKey: e.ANTHROPIC_API_KEY,
+      model: e.CREATIVE_MODEL,
+      effort: e.CREATIVE_EFFORT,
+      monthlyBudgetUsd: e.AI_MONTHLY_BUDGET_USD,
+    },
     backup: {
       encryptionKey: e.BACKUP_ENCRYPTION_KEY,
       dir: e.BACKUP_DIR ?? join(findRepoRoot(), '.backups'),
@@ -194,6 +215,10 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     backup: {
       ...config.backup,
       encryptionKey: config.backup.encryptionKey ? '[REDACTED]' : undefined,
+    },
+    creative: {
+      ...config.creative,
+      anthropicApiKey: config.creative.anthropicApiKey ? '[REDACTED]' : undefined,
     },
   };
 }

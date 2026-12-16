@@ -169,6 +169,33 @@ input[type="radio"], input[type="checkbox"] { width: 1.1rem; height: 1.1rem; acc
 .scene .n { color: var(--muted); font-weight: 650; }
 video { width: 100%; max-width: 22rem; height: auto; aspect-ratio: 9 / 16; background: #000; border-radius: 6px; }
 
+/* Creative Studio */
+/* Steps double as an in-page index: long workspace, one decision per section. */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+.steps a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+/* Concepts are compared side by side, so they share one shape; the chosen one gets a heavier rule. */
+.cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.card { border: 1px solid var(--line); border-radius: 6px; padding: 1rem; display: grid; gap: 0.75rem; align-content: start; min-width: 0; }
+.card-selected { border: 2px solid var(--ink); }
+.card h3 { margin: 0; font-size: 1.05rem; }
+.card header p { margin: 0.2rem 0 0; }
+.card .hook { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.card ol { margin: 0; padding-left: 1.2rem; }
+details > summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; }
+details[open] > summary { margin-bottom: 0.75rem; }
+textarea.prose { font-family: inherit; font-size: 1rem; min-height: 4.5rem; }
+.field-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+/* Copy buttons need the script; without it the text is still selectable in the textarea. */
+[data-copy] { display: none; }
+.js [data-copy] { display: inline-flex; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px; }
+ul.plain { margin: 0.25rem 0 0; padding-left: 1.2rem; }
+.assets li { align-items: flex-start; }
+.thumb { width: 6rem; max-width: 6rem; height: auto; aspect-ratio: auto; border-radius: 4px; border: 1px solid var(--line); flex: 0 0 auto; }
+video.thumb { aspect-ratio: 9 / 16; }
+pre.json { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; margin: 0; }
+fieldset.form-grid { border: 0; margin: 0; min-width: 0; }
+
 /* Login */
 .login { max-width: 24rem; margin: 10vh auto 0; padding: 0 1rem; display: grid; gap: 1.25rem; }
 .login .panel-body { gap: 1rem; }
@@ -222,6 +249,29 @@ export const JS = `
       reader.onload = function () { target.value = String(reader.result || ''); if (note) note.textContent = 'Loaded ' + file.name + '. Check it below, then import.'; };
       reader.onerror = function () { if (note) note.textContent = 'Could not read that file.'; };
       reader.readAsText(file);
+    });
+  });
+
+  // Copies a prompt (the textarea's current text, including unsaved edits) to the clipboard.
+  document.querySelectorAll('[data-copy]').forEach(function (button) {
+    var label = button.textContent;
+    button.addEventListener('click', function () {
+      var target = document.querySelector(button.getAttribute('data-copy'));
+      if (!target) return;
+      var done = function (ok) {
+        button.textContent = ok ? 'Copied' : 'Select and copy manually';
+        setTimeout(function () { button.textContent = label; }, 2000);
+      };
+      var fallback = function () {
+        target.select();
+        try { done(document.execCommand('copy')); } catch (e) { done(false); }
+        button.focus();
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(target.value).then(function () { done(true); }, fallback);
+      } else {
+        fallback();
+      }
     });
   });
 

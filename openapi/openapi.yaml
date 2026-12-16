@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.7.0
+  version: 1.8.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -43,6 +43,8 @@ tags:
   - name: Agent
   - name: Jobs
   - name: Reports
+  - name: Creative
+    description: AI Creative Studio. Concepts, storyboards and prompts for external AI video tools.
   - name: Sessions
   - name: Exceptions
   - name: Audit
@@ -915,8 +917,20 @@ paths:
       operationId: renderContent
       x-roles: [owner, reviewer, automation]
       summary: Queue a video render
+      description: |
+        Renders the storyboard as text cards, or, with `clipAssetId`, uses a generated clip uploaded
+        to the Creative Studio project this package came from. A clip is checked (portrait, has a
+        video stream) and marks the package as needing an AI-generated label.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clipAssetId: { type: string, format: uuid }
       responses:
         "202": { $ref: "#/components/responses/JobAccepted" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -1672,6 +1686,379 @@ paths:
               schema: { type: string }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  # ------------------------------------------------------------------ Creative Studio
+  /creative/projects:
+    get:
+      tags: [Creative]
+      operationId: listCreativeProjects
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: List Creative Studio projects, most recently updated first
+      parameters:
+        - $ref: "#/components/parameters/MarketQuery"
+        - in: query
+          name: status
+          schema: { $ref: "#/components/schemas/CreativeProjectStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Projects
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeProjectPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    post:
+      tags: [Creative]
+      operationId: createCreativeProject
+      x-roles: [owner, reviewer]
+      summary: Start a project for one catalog product
+      description: Settings default to the market's language, TikTok, 30 seconds, 9:16, casual tone and a writer-recommended style.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativeProjectInput" }
+      responses:
+        "201":
+          description: Project created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeProject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Creative]
+      operationId: getCreativeProject
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Get a project with its product evidence, latest revisions and files
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeProject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    patch:
+      tags: [Creative]
+      operationId: updateCreativeProject
+      x-roles: [owner, reviewer]
+      summary: Rename, change settings, archive or restore
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativeProjectUpdate" }
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeProject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/generate:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [Creative]
+      operationId: generateCreative
+      x-roles: [owner, reviewer]
+      summary: Queue the writer for concepts, the storyboard, or one scene
+      description: |
+        Runs as a `creative-generation` agent run. One run per project at a time (409
+        GENERATION_IN_PROGRESS). The worker refuses the run once the month's AI budget
+        (AI_MONTHLY_BUDGET_USD) is spent. The result is stored as a new revision.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativeGenerateInput" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/concept:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [Creative]
+      operationId: selectCreativeConcept
+      x-roles: [owner, reviewer]
+      summary: Choose the concept the storyboard is written for
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativeConceptSelection" }
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeProject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/revisions:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Creative]
+      operationId: listCreativeRevisions
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Version history, newest first (at most 200)
+      parameters:
+        - in: query
+          name: kind
+          schema: { $ref: "#/components/schemas/CreativeRevisionKind" }
+        - in: query
+          name: target
+          schema: { $ref: "#/components/schemas/VideoPromptTarget" }
+      responses:
+        "200":
+          description: Revisions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeRevisionPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    post:
+      tags: [Creative]
+      operationId: saveCreativeRevision
+      x-roles: [owner, reviewer]
+      summary: Save a person's edit as a new revision
+      description: Refused with 409 REVISION_CONFLICT unless `baseRevision` is the latest of its kind (and target).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativeRevisionInput" }
+      responses:
+        "201":
+          description: Revision created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeRevision" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/revisions/{revisionId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - in: path
+        name: revisionId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Creative]
+      operationId: getCreativeRevision
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: One revision with its content
+      responses:
+        "200":
+          description: Revision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeRevision" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/prompts:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [Creative]
+      operationId: buildCreativePrompts
+      x-roles: [owner, reviewer]
+      summary: Format the latest storyboard as prompts for one external video tool
+      description: Deterministic formatting (no AI call, no cost); stored as a new prompts revision for that tool.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativePromptInput" }
+      responses:
+        "201":
+          description: Prompt set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeRevision" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/assets:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [Creative]
+      operationId: uploadCreativeAsset
+      x-roles: [owner, reviewer]
+      summary: Upload a reference file (JPEG, PNG, WebP, MP4, MOV, WebM or PDF, up to 100 MB)
+      description: The type is detected from the file's first bytes. Files are stored privately and served only through the API.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - in: query
+          name: kind
+          required: true
+          schema: { $ref: "#/components/schemas/CreativeAssetKind" }
+        - in: query
+          name: fileName
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 255 }
+        - in: query
+          name: sceneKey
+          schema: { type: string, pattern: "^s[0-9]{1,3}$" }
+        - in: query
+          name: notes
+          schema: { type: string, maxLength: 500 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: File stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeAsset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/assets/{assetId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/AssetId"
+    patch:
+      tags: [Creative]
+      operationId: updateCreativeAsset
+      x-roles: [owner, reviewer]
+      summary: Attach a file to a scene (or detach it), change its kind or notes
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreativeAssetUpdate" }
+      responses:
+        "200":
+          description: File
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreativeAsset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    delete:
+      tags: [Creative]
+      operationId: removeCreativeAsset
+      x-roles: [owner, reviewer]
+      summary: Remove a file from the project (the stored copy is kept)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Removed
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/assets/{assetId}/file:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    get:
+      tags: [Creative]
+      operationId: getCreativeAssetFile
+      x-roles: [owner, reviewer, automation, operator_agent]
+      summary: Download a project file (supports byte ranges)
+      responses:
+        "200":
+          description: The whole file
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206":
+          description: The requested byte range
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "416":
+          description: Range not satisfiable
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /creative/projects/{projectId}/handoff:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [Creative]
+      operationId: handOffCreativeProject
+      x-roles: [owner, reviewer]
+      summary: Create a content package from the latest storyboard
+      description: |
+        The package enters the normal pipeline: compliance check, a person's approval, rendering and
+        the publishing gate. Claims citing facts the owner typed in (`user:*`) fail compliance until
+        they are backed by recorded evidence. One package per project (409 ALREADY_HANDED_OFF).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: Content package created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentPackage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   # ------------------------------------------------------------------ Dashboard sessions
   /sessions:
     post:
@@ -1895,6 +2282,16 @@ components:
       name: contentId
       required: true
       schema: { type: string, format: uuid }
+    ProjectId:
+      in: path
+      name: projectId
+      required: true
+      schema: { type: string, format: uuid }
+    AssetId:
+      in: path
+      name: assetId
+      required: true
+      schema: { type: string, format: uuid }
     VideoId:
       in: path
       name: videoId
@@ -1989,7 +2386,7 @@ components:
     CostCategory: { type: string, enum: [content_generation, media_generation, rendering, storage, samples, software, other] }
     WorkflowName:
       type: string
-      enum: [product-discovery, product-scoring, campaign-planning, content-generation, content-render, compliance-check, content-production, publication-execute, publication-reconcile, publication-monitor, analytics-ingestion, optimization-report, report-generation]
+      enum: [product-discovery, product-scoring, campaign-planning, content-generation, content-render, compliance-check, content-production, publication-execute, publication-reconcile, publication-monitor, analytics-ingestion, optimization-report, report-generation, creative-generation]
     RunStatus: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
     ReportType: { type: string, enum: [daily_discovery, daily_operations, weekly_campaign, weekly_optimization, custom] }
     Severity: { type: string, enum: [info, warning, critical] }
@@ -3035,3 +3432,209 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/AuditLog" } }
         nextCursor: { $ref: "#/components/schemas/NextCursor" }
+
+    # ---------------- creative studio
+    CreativeStyle:
+      type: string
+      enum: [faceless_showcase, ugc, demonstration, problem_solution, educational, storytelling, comparison, unboxing]
+    CreativeTone:
+      type: string
+      enum: [casual, persuasive, educational, entertaining, professional]
+    CreativePlatform: { type: string, enum: [tiktok] }
+    CreativeLanguage: { type: string, enum: [id-ID, en-US] }
+    CreativeAspectRatio: { type: string, enum: ["9:16"] }
+    VideoPromptTarget:
+      type: string
+      description: External video tool a prompt set is written for.
+      enum: [google_flow, gemini_veo, generic]
+    CreativeProjectStatus:
+      type: string
+      enum: [draft, concepts_ready, concept_selected, storyboard_ready, prompts_ready, handed_off, archived]
+    CreativeRevisionKind: { type: string, enum: [concepts, storyboard, prompts] }
+    CreativeRevisionSource: { type: string, enum: [ai, user, system] }
+    CreativeAssetKind:
+      type: string
+      enum: [product_image, reference_image, brand_asset, logo, generated_clip, other]
+    CreativeGenerateStep: { type: string, enum: [concepts, storyboard, scene] }
+    CreativeUserFact:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 300 }
+    CreativeSettings:
+      type: object
+      required: [language, platform, durationSeconds, aspectRatio, style, tone, targetAudience, objective, ctaPreference, instructions, userFacts]
+      properties:
+        language: { $ref: "#/components/schemas/CreativeLanguage" }
+        platform: { $ref: "#/components/schemas/CreativePlatform" }
+        durationSeconds: { type: integer, enum: [15, 30, 45, 60] }
+        aspectRatio: { $ref: "#/components/schemas/CreativeAspectRatio" }
+        style:
+          description: null lets the writer recommend a style.
+          oneOf:
+            - { $ref: "#/components/schemas/CreativeStyle" }
+            - { type: "null" }
+        tone: { $ref: "#/components/schemas/CreativeTone" }
+        targetAudience: { type: string, maxLength: 300 }
+        objective: { type: string, maxLength: 300 }
+        ctaPreference: { type: string, maxLength: 200 }
+        instructions: { type: string, maxLength: 2000 }
+        userFacts:
+          description: Facts the owner typed in. Shown to the writer; not evidence for compliance.
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/CreativeUserFact" }
+    CreativeFact:
+      type: object
+      required: [text, evidenceRef, source]
+      properties:
+        text: { type: string }
+        evidenceRef: { type: string, description: "Observation id, or user:N for an owner-typed fact" }
+        source: { type: string, enum: [recorded, user] }
+    CreativeProduct:
+      type: object
+      required: [id, title, currency, productUrl, facts, missing]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        currency: { type: string }
+        productUrl: { type: [string, "null"] }
+        facts: { type: array, items: { $ref: "#/components/schemas/CreativeFact" } }
+        missing: { type: array, items: { type: string }, description: Gaps that limit what the content may say }
+    CreativeRevision:
+      type: object
+      required: [id, kind, target, revision, source, generator, modelVersion, note, createdBy, createdAt, data]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/CreativeRevisionKind" }
+        target:
+          oneOf:
+            - { $ref: "#/components/schemas/VideoPromptTarget" }
+            - { type: "null" }
+        revision: { type: integer, minimum: 1 }
+        source: { $ref: "#/components/schemas/CreativeRevisionSource" }
+        generator: { type: [string, "null"] }
+        modelVersion: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        data:
+          type: object
+          additionalProperties: true
+          description: A concept set, storyboard or prompt set (see packages/contracts/src/creative.ts).
+    CreativeRevisionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CreativeRevision" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    CreativeAsset:
+      type: object
+      required: [id, projectId, sceneKey, kind, fileName, mimeType, sizeBytes, sha256, notes, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        sceneKey: { type: [string, "null"] }
+        kind: { $ref: "#/components/schemas/CreativeAssetKind" }
+        fileName: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer }
+        sha256: { type: string }
+        notes: { type: [string, "null"] }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    CreativeAssetUpdate:
+      type: object
+      properties:
+        sceneKey: { type: [string, "null"], pattern: "^s[0-9]{1,3}$" }
+        kind: { $ref: "#/components/schemas/CreativeAssetKind" }
+        notes: { type: [string, "null"], maxLength: 500 }
+    CreativeProject:
+      type: object
+      required: [id, market, title, status, campaignId, contentId, selectedConceptId, pendingRunId, settings, product, latest, assets, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/CreativeProjectStatus" }
+        campaignId: { type: [string, "null"], format: uuid }
+        contentId: { type: [string, "null"], format: uuid, description: The content package created at hand-off }
+        selectedConceptId: { type: [string, "null"] }
+        pendingRunId: { type: [string, "null"], format: uuid, description: A writer run in progress }
+        settings: { $ref: "#/components/schemas/CreativeSettings" }
+        product: { $ref: "#/components/schemas/CreativeProduct" }
+        latest:
+          type: object
+          required: [concepts, storyboard, prompts]
+          properties:
+            concepts:
+              oneOf:
+                - { $ref: "#/components/schemas/CreativeRevision" }
+                - { type: "null" }
+            storyboard:
+              oneOf:
+                - { $ref: "#/components/schemas/CreativeRevision" }
+                - { type: "null" }
+            prompts: { type: array, items: { $ref: "#/components/schemas/CreativeRevision" } }
+        assets: { type: array, items: { $ref: "#/components/schemas/CreativeAsset" } }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreativeProjectSummary:
+      type: object
+      required: [id, market, title, status, productId, productTitle, campaignId, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/CreativeProjectStatus" }
+        productId: { type: string, format: uuid }
+        productTitle: { type: string }
+        campaignId: { type: [string, "null"], format: uuid }
+        updatedAt: { type: string, format: date-time }
+    CreativeProjectPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CreativeProjectSummary" } }
+        nextCursor: { $ref: "#/components/schemas/NextCursor" }
+    CreativeProjectInput:
+      type: object
+      required: [productId]
+      properties:
+        productId: { type: string, format: uuid }
+        campaignId: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 120 }
+        settings: { type: object, description: Any CreativeSettings fields; the rest take defaults }
+    CreativeProjectUpdate:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        settings: { type: object, description: Any CreativeSettings fields to change }
+        archived: { type: boolean }
+    CreativeGenerateInput:
+      type: object
+      required: [step]
+      properties:
+        step: { $ref: "#/components/schemas/CreativeGenerateStep" }
+        sceneKey: { type: string, pattern: "^s[0-9]{1,3}$", description: Required for step=scene }
+        note: { type: string, maxLength: 500, description: One-off direction for this generation }
+    CreativeConceptSelection:
+      type: object
+      required: [conceptId]
+      properties:
+        conceptId: { type: string }
+    CreativePromptInput:
+      type: object
+      required: [target]
+      properties:
+        target: { $ref: "#/components/schemas/VideoPromptTarget" }
+    CreativeRevisionInput:
+      type: object
+      required: [kind, baseRevision, data]
+      properties:
+        kind: { $ref: "#/components/schemas/CreativeRevisionKind" }
+        target: { $ref: "#/components/schemas/VideoPromptTarget" }
+        baseRevision: { type: integer, minimum: 1, description: The latest revision the edit started from }
+        note: { type: string, maxLength: 300 }
+        data: { type: object, additionalProperties: true }

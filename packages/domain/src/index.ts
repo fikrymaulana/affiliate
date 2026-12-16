@@ -18,3 +18,5 @@ export * from './gate.js';
 export * from './execution.js';
 export * from './analytics.js';
 export * from './reports.js';
+export * from './creative.js';
+export * from './creative-prompts.js';

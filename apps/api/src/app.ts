@@ -18,6 +18,8 @@ import { routeKit, type DomainSettings } from './routes/kit.js';
 import { operationsRoutes } from './routes/operations.js';
 import { publishingRoutes } from './routes/publishing.js';
 import { reportViewRoutes } from './routes/report-views.js';
+import { CREATIVE_UPLOAD_LIMIT } from '@autopilot/domain';
+import { creativeFileRoutes, creativeRoutes } from './routes/creative.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { videoFileRoutes } from './routes/video-files.js';
 
@@ -79,6 +81,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   );
 
+  // Creative Studio uploads arrive as raw bytes; the domain checks the file type itself.
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: CREATIVE_UPLOAD_LIMIT },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
+
   await app.register(errorHandler);
   if (deps.rateLimit) await app.register(rateLimit, deps.rateLimit);
   await app.register(auth, { store: deps.apiClients });
@@ -96,6 +107,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         publishingRoutes(kit);
         operationsRoutes(kit);
         importRoutes(kit);
+        creativeRoutes(kit);
+        creativeFileRoutes(v1, deps.domain.pool, deps.domain.settings.blobs);
         reportViewRoutes(v1, deps.domain.pool, deps.domain.settings.reportLinks);
         videoFileRoutes(v1, deps.domain.pool, deps.domain.settings.blobs);
         sessionRoutes(v1, {

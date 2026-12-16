@@ -5,10 +5,12 @@ import { PgDashboardUserStore } from '@autopilot/database';
 import {
   createContent,
   recordObservation,
+  runCreativeGeneration,
   SYSTEM_ACTOR,
   type DomainContext,
 } from '@autopilot/domain';
 import { createLogger } from '@autopilot/observability';
+import { MockCreativeWriter } from '@autopilot/providers';
 import { LocalFsBlobStore } from '@autopilot/storage';
 import { createHarness, type Harness } from '../../api/test/harness.js';
 import type { Fetch } from '../src/api.js';
@@ -25,7 +27,12 @@ function viaInject(api: FastifyInstance): Fetch {
       method: (init.method ?? 'GET') as 'GET',
       url: u.pathname + u.search,
       headers: init.headers as Record<string, string>,
-      ...(init.body !== undefined ? { payload: init.body as string } : {}),
+      ...(init.body !== undefined
+        ? {
+            payload:
+              init.body instanceof Uint8Array ? Buffer.from(init.body) : (init.body as string),
+          }
+        : {}),
     });
     const headers = new Headers();
     for (const [k, v] of Object.entries(res.headers)) {
@@ -80,6 +87,48 @@ class Browser {
         ...headers,
       },
       payload: new URLSearchParams(form).toString(),
+    });
+    this.keep(res.headers['set-cookie']);
+    return res;
+  }
+
+  /** Sends a multipart form with one file, as a browser does for an upload form. */
+  async upload(
+    pageUrl: string,
+    action: string,
+    fields: Record<string, string>,
+    file: { name: string; data: Buffer },
+  ) {
+    const page = await this.get(pageUrl);
+    const form = new RegExp(`<form[^>]*action="${action}"[^>]*>([\\s\\S]*?)</form>`).exec(
+      page.body,
+    );
+    const hidden: Record<string, string> = {};
+    for (const m of (form?.[1] ?? '').matchAll(
+      /<input\s+type="hidden"\s+name="([^"]+)"\s+value="([^"]*)"\s*\/?>/g,
+    ))
+      hidden[m[1] ?? ''] = decode(m[2] ?? '');
+    const boundary = `----test${randomUUID()}`;
+    const parts = Object.entries({ ...hidden, ...fields }).map(
+      ([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`,
+    );
+    const body = Buffer.concat([
+      Buffer.from(parts.join('')),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+      file.data,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const res = await this.web.inject({
+      method: 'POST',
+      url: action,
+      headers: {
+        cookie: this.cookieHeader(),
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+        'sec-fetch-site': 'same-origin',
+      },
+      payload: body,
     });
     this.keep(res.headers['set-cookie']);
     return res;
@@ -434,5 +483,149 @@ describe('dashboard against the real API (PostgreSQL)', () => {
     const again = await replay.get('/');
     expect(again.statusCode).toBe(303);
     expect(again.headers.location).toBe('/login?expired=1');
+  });
+  it('Creative Studio: project, concepts, storyboard, prompts with copy buttons, upload and hand-off', async () => {
+    const product = await recordObservation(ctx, {
+      market: 'ID',
+      provider: 'manual',
+      externalProductId: `cs-${randomUUID()}`,
+      title: 'Earbuds <b>TWS</b>',
+      currency: 'IDR',
+      price: '189000',
+      sourceUrl: 'https://seller.example.test/tws',
+      evidenceType: 'owner_export',
+    });
+    const b = new Browser(web);
+    await b.login('rita');
+    const list = await b.get(`/creative?market=ID&product=${product.id}`);
+    expect(list.statusCode).toBe(200);
+    expect(list.body).toContain('aria-current="page"');
+    expect(list.body).toContain('Earbuds &#60;b&#62;TWS&#60;/b&#62;');
+    const started = await b.submit(`/creative?market=ID&product=${product.id}`, '/creative', {
+      productId: product.id,
+    });
+    expect(started.statusCode).toBe(303);
+    const url = String(started.headers.location);
+    const id = url.split('/')[2] ?? '';
+
+    // Direction: settings round-trip, including owner-typed facts kept apart from evidence.
+    await b.submit(url, `/creative/${id}/settings`, {
+      language: 'id-ID',
+      durationSeconds: '15',
+      style: 'faceless_showcase',
+      tone: 'casual',
+      targetAudience: 'Commuters',
+      objective: '',
+      ctaPreference: '',
+      instructions: '',
+      userFacts: 'Bluetooth 5.3\n\nCase included',
+    });
+    let page = await b.get(url);
+    expect(page.body).toContain('your input');
+    expect(page.body).toContain('Faceless product showcase');
+
+    // The writer runs in the worker; the page refreshes itself while it works.
+    await b.submit(url, `/creative/${id}/generate`, { step: 'concepts' });
+    page = await b.get(url);
+    expect(page.body).toContain('<meta http-equiv="refresh" content="5">');
+    const { rows } = await h.db.pool.query<{ pending_run_id: string }>(
+      'SELECT pending_run_id FROM creative_projects WHERE id = $1',
+      [id],
+    );
+    const writer = new MockCreativeWriter();
+    const run = (runId: string, step: 'concepts' | 'storyboard') =>
+      runCreativeGeneration(ctx, writer, {
+        projectId: id,
+        runId,
+        monthlyBudgetUsd: 10,
+        request: { step },
+      });
+    await run(rows[0]?.pending_run_id ?? '', 'concepts');
+    page = await b.get(url);
+    expect(page.body).not.toContain('http-equiv="refresh"');
+    expect(page.body).toContain('Use this concept');
+
+    await b.submit(url, `/creative/${id}/concept`, { conceptId: 'c1' });
+    await b.submit(url, `/creative/${id}/generate`, { step: 'storyboard' });
+    const pending = await h.db.pool.query<{ pending_run_id: string }>(
+      'SELECT pending_run_id FROM creative_projects WHERE id = $1',
+      [id],
+    );
+    await run(pending.rows[0]?.pending_run_id ?? '', 'storyboard');
+
+    // Edit one scene; the new version shows and the timeline is recomputed.
+    page = await b.get(url);
+    const base =
+      /action="\/creative\/[^"]+\/scenes\/s1"[\s\S]*?name="base" value="(\d+)"/.exec(
+        page.body,
+      )?.[1] ?? '';
+    const edited = await b.submit(url, `/creative/${id}/scenes/s1`, {
+      base,
+      durationSeconds: '6',
+      visual: 'Hands open the case on a train seat',
+    });
+    expect(edited.statusCode).toBe(303);
+    page = await b.get(url);
+    expect(page.body).toContain('Hands open the case on a train seat');
+    expect(page.body).toContain('Version 2');
+
+    // Prompts: build for Flow, copy buttons present, edit saved as a new version.
+    await b.submit(`${url}?tool=google_flow`, `/creative/${id}/prompts`, { target: 'google_flow' });
+    page = await b.get(`${url}?tool=google_flow`);
+    expect(page.body).toContain('data-copy="#pm-master"');
+    expect(page.body).toContain('data-copy="#all-prompts"');
+    expect(page.body).toContain('Scenebuilder');
+    const pbase =
+      /name="target" value="google_flow" \/><input type="hidden" name="base" value="(\d+)"/.exec(
+        page.body,
+      )?.[1] ?? '';
+    await b.submit(`${url}?tool=google_flow`, `/creative/${id}/prompts/edit`, {
+      target: 'google_flow',
+      base: pbase,
+      master: 'My own master prompt',
+    });
+    expect((await b.get(`${url}?tool=google_flow`)).body).toContain('My own master prompt');
+
+    // Upload: a real PNG is accepted; a disguised file is refused with a readable message.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const up = await b.upload(
+      url,
+      `/creative/${id}/assets`,
+      { kind: 'product_image', sceneKey: 's1', notes: '' },
+      { name: 'front.png', data: png },
+    );
+    expect(up.statusCode).toBe(303);
+    page = await b.get(url);
+    expect(page.body).toContain('File uploaded.');
+    const assetId = /src="\/media\/creative\/([0-9a-f-]{36})"/.exec(page.body)?.[1] ?? '';
+    const img = await b.get(`/media/creative/${assetId}`);
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    await b.upload(
+      url,
+      `/creative/${id}/assets`,
+      { kind: 'product_image', sceneKey: '', notes: '' },
+      { name: 'evil.png', data: Buffer.from('<svg onload=alert(1)>') },
+    );
+    expect((await b.get(url)).body).toContain('Upload a JPEG, PNG, WebP');
+
+    // Hand-off goes to the normal review page.
+    const handed = await b.submit(url, `/creative/${id}/handoff`);
+    expect(String(handed.headers.location)).toMatch(/^\/content\/[0-9a-f-]{36}$/);
+    const content = await b.get(String(handed.headers.location));
+    expect(content.body).toContain('Approve script');
+
+    // History shows every version and can restore an older one.
+    page = await b.get(url);
+    const revLink =
+      /href="(\/creative\/[^"]+\/revisions\/[0-9a-f-]{36})">storyboard version 1/.exec(
+        page.body,
+      )?.[1] ?? '';
+    const restored = await b.submit(revLink, `${revLink}/restore`);
+    expect(restored.statusCode).toBe(303);
+    expect((await b.get(url)).body).toContain('Version 1 restored as a new version.');
   });
 });

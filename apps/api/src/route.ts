@@ -26,7 +26,7 @@ export interface RouteSpec<
   B extends Schema | undefined,
   R extends Schema,
 > {
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Fastify path, e.g. `/accounts/:accountId` (OpenAPI `/accounts/{accountId}`). */
   url: string;
   /** API-client roles allowed to call the route; must equal the operation's `x-roles`. */

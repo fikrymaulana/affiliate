@@ -24,6 +24,7 @@ import {
   conflict,
   findMarket,
   forbidden,
+  invalid,
   iso,
   isoRequired,
   notFound,
@@ -84,6 +85,7 @@ export const WORKFLOW_AVAILABILITY: Record<AgentRun['workflow'], true | string> 
   'analytics-ingestion': true,
   'optimization-report': true,
   'report-generation': true,
+  'creative-generation': true,
 };
 
 /** Queue event that asks a worker to execute an agent run. */
@@ -153,6 +155,7 @@ export const ENDPOINT_ONLY: Partial<Record<AgentRun['workflow'], string>> = {
   'publication-reconcile': 'POST /publications/{publicationId}/reconcile',
   'report-generation': 'POST /reports',
   'optimization-report': 'POST /reports',
+  'creative-generation': 'POST /creative/projects/{projectId}/generate',
 };
 
 /** `POST /agent/runs`: starts a market-level workflow on request. */
@@ -563,8 +566,13 @@ async function contentForRun(ctx: DomainContext, contentId: string) {
 }
 
 /** Queues rendering (then a compliance check) of approved content. */
-export async function requestContentRender(ctx: DomainContext, contentId: string) {
+export async function requestContentRender(
+  ctx: DomainContext,
+  contentId: string,
+  options: { clipAssetId?: string | undefined } = {},
+) {
   const content = await contentForRun(ctx, contentId);
+  if (options.clipAssetId) await assertClipForContent(ctx.pool, contentId, options.clipAssetId);
   if (content.status !== 'approved' && content.status !== 'in_production') {
     throw conflict(
       'CONTENT_NOT_APPROVED',
@@ -574,7 +582,7 @@ export async function requestContentRender(ctx: DomainContext, contentId: string
   const run = await startRun(ctx, {
     workflow: 'content-render',
     market: content.market,
-    input: { contentId },
+    input: { contentId, ...(options.clipAssetId ? { clipAssetId: options.clipAssetId } : {}) },
   });
   return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
 }
@@ -592,4 +600,25 @@ export async function requestComplianceCheck(
     input: { contentId, ...(videoId ? { videoId } : {}) },
   });
   return { jobId: run.jobId ?? run.id, status: 'queued' as const, runId: run.id };
+}
+
+/**
+ * A clip uploaded to the Creative Studio project that produced this package may stand in for the
+ * rendered video. It must be a video and marked as a generated clip.
+ */
+export async function assertClipForContent(db: Queryable, contentId: string, assetId: string) {
+  const { rows } = await db.query<{ kind: string; mime_type: string }>(
+    `SELECT a.kind, a.mime_type FROM creative_assets a
+       JOIN creative_projects p ON p.id = a.project_id
+      WHERE a.id = $1 AND p.content_id = $2 AND a.removed_at IS NULL`,
+    [assetId, contentId],
+  );
+  const asset = rows[0];
+  if (!asset)
+    throw invalid(
+      'UNKNOWN_CLIP',
+      'That clip does not belong to the project this package came from.',
+    );
+  if (asset.kind !== 'generated_clip' || !asset.mime_type.startsWith('video/'))
+    throw invalid('NOT_A_CLIP', 'Only a file marked as a generated clip can be used as the video.');
 }

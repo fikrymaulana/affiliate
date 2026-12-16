@@ -39,10 +39,18 @@ describe('operator workflows through the worker (PostgreSQL)', () => {
     ctx = { pool: db.pool, actor: SYSTEM_ACTOR };
     deps = {
       pool: db.pool,
-      providers: { affiliate: [], publishing: [], analytics: [], media: [], content: [] },
+      providers: {
+        affiliate: [],
+        publishing: [],
+        analytics: [],
+        media: [],
+        content: [],
+        creative: [],
+      },
       logger,
       discoveryLimit: 10,
       breakers: new Map<string, CircuitBreaker>(),
+      aiMonthlyBudgetUsd: 10,
       blobs: new LocalFsBlobStore(tmpdir()),
       media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
       publishing: {

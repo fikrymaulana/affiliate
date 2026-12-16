@@ -68,6 +68,7 @@ describe('registered routes match openapi.yaml', () => {
     implemented.add('GET /report-views/{reportId}');
     // Raw routes (non-JSON or authentication responses), covered by their own tests.
     implemented.add('GET /videos/{videoId}/file');
+    implemented.add('GET /creative/assets/{assetId}/file');
     implemented.add('POST /sessions');
     implemented.add('DELETE /sessions/current');
     const missing = operations

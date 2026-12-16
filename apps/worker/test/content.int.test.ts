@@ -70,10 +70,12 @@ describe('content generation, rendering and compliance (PostgreSQL + FFmpeg)', (
         analytics: [],
         media: [new MockMediaProvider()],
         content: [new MockContentProvider()],
+        creative: [],
       },
       logger: createLogger({ service: 'test', level: process.env.TEST_LOG_LEVEL ?? 'silent' }),
       discoveryLimit: 10,
       breakers: new Map<string, CircuitBreaker>(),
+      aiMonthlyBudgetUsd: 10,
       blobs: new LocalFsBlobStore(blobDir),
       media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
       publishing: {

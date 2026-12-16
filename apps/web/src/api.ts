@@ -91,6 +91,31 @@ export class Api {
     return parse<T>(res);
   }
 
+  /** Uploads a file as raw bytes (`application/octet-stream`), with metadata in the query. */
+  async upload<T>(
+    path: string,
+    query: Query,
+    data: Buffer,
+    options: { idempotencyKey?: string | undefined } = {},
+  ): Promise<T> {
+    const doFetch = this.options.fetch ?? fetch;
+    const key =
+      options.idempotencyKey && IDEMPOTENCY_KEY.test(options.idempotencyKey)
+        ? options.idempotencyKey
+        : `web:${randomUUID()}`;
+    const headers = this.headers({
+      'idempotency-key': key,
+      'content-type': 'application/octet-stream',
+    });
+    const res = await doFetch(this.url(path, query), {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      body: new Uint8Array(data),
+    });
+    return parse<T>(res);
+  }
+
   /**
    * A write. `idempotencyKey` should come from the form that was rendered, so a double submit
    * replays the first result instead of acting twice.

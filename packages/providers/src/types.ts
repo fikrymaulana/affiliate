@@ -24,6 +24,7 @@ export const CAPABILITY = {
   voiceGeneration: 'media.voice',
   videoGeneration: 'media.video',
   contentGeneration: 'content.generate',
+  creativeWriting: 'content.creative',
 } as const;
 
 export type CapabilityName = (typeof CAPABILITY)[keyof typeof CAPABILITY];

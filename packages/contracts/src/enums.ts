@@ -103,6 +103,7 @@ export const WorkflowName = z.enum([
   'analytics-ingestion',
   'optimization-report',
   'report-generation',
+  'creative-generation',
 ]);
 export const RunStatus = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
 export const ReportType = z.enum([

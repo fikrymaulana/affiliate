@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import multipart from '@fastify/multipart';
 import Fastify, {
   type FastifyBaseLogger,
   type FastifyInstance,
@@ -19,6 +20,7 @@ import {
   type Theme,
 } from './layout.js';
 import { contentRoutes } from './pages/content.js';
+import { creativeRoutes, UPLOAD_LIMIT } from './pages/creative.js';
 import { campaignRoutes } from './pages/campaigns.js';
 import { exceptionRoutes } from './pages/exceptions.js';
 import { overviewRoutes } from './pages/overview.js';
@@ -45,6 +47,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     session: Session | null;
     cookies: Record<string, string>;
+    /** The file of a multipart form, if one was sent. */
+    upload: Upload | null;
   }
 }
 
@@ -63,6 +67,11 @@ export interface WebDependencies {
 /** Form bodies: one value per field (the dashboard never repeats a field name). */
 export type Form = Record<string, string>;
 
+export interface Upload {
+  filename: string;
+  data: Buffer;
+}
+
 /** Everything a page handler needs, bound to the current request. */
 export interface Ctx extends PageContext {
   api: Api;
@@ -71,9 +80,11 @@ export interface Ctx extends PageContext {
   headers: FastifyRequest['headers'];
   query: Record<string, string | undefined>;
   form: Form;
+  /** The file sent with a multipart form. */
+  upload: Upload | null;
   /** Sends an HTML page. */
   render(
-    options: { title: string; nav: NavKey | null },
+    options: { title: string; nav: NavKey | null; refreshSeconds?: number },
     body: Parameters<typeof page>[2],
   ): FastifyReply;
   /** Redirects after a POST, with an optional message for the next page. */
@@ -148,6 +159,7 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
   };
 
   app.decorateRequest('session', null);
+  app.decorateRequest('upload', null);
   app.decorateRequest('cookies', null as unknown as Record<string, string>);
 
   app.addContentTypeParser(
@@ -159,6 +171,31 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
       done(null, form);
     },
   );
+
+  // File uploads (Creative Studio). Parsed in memory, then flattened into a normal Form plus one
+  // file, so the CSRF check below sees the same shape as any other form.
+  await app.register(multipart, {
+    attachFieldsToBody: true,
+    limits: { fileSize: UPLOAD_LIMIT, files: 1, fields: 20, fieldSize: 4096 },
+  });
+  app.addHook('preValidation', async (request) => {
+    if (!request.isMultipart()) return;
+    const form: Form = {};
+    for (const [key, part] of Object.entries((request.body ?? {}) as Record<string, unknown>)) {
+      const p = part as {
+        type?: string;
+        value?: unknown;
+        filename?: string;
+        toBuffer?: () => Promise<Buffer>;
+      };
+      if (p.type === 'field' && typeof p.value === 'string') form[key] = p.value;
+      else if (p.type === 'file' && p.toBuffer) {
+        const data = await p.toBuffer();
+        if (data.length) request.upload = { filename: p.filename ?? 'file', data };
+      }
+    }
+    request.body = form;
+  });
 
   app.addHook('onSend', async (request, reply) => {
     void reply.headers(SECURITY_HEADERS);
@@ -252,6 +289,7 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
       query,
       headers: request.headers,
       form: (request.body ?? {}) as Form,
+      upload: request.upload,
       render: (options, body) =>
         reply
           .status(200)
@@ -294,8 +332,11 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
     get(path: string, handler: Handler, options: { role?: Role } = {}) {
       app.get(path, { config: options }, (request, reply) => handler(ctxFor(request, reply)));
     },
-    post(path: string, handler: Handler, options: { role?: Role } = {}) {
-      app.post(path, { config: options }, (request, reply) => handler(ctxFor(request, reply)));
+    post(path: string, handler: Handler, options: { role?: Role; bodyLimit?: number } = {}) {
+      const { bodyLimit, ...config } = options;
+      app.post(path, { config, ...(bodyLimit ? { bodyLimit } : {}) }, (request, reply) =>
+        handler(ctxFor(request, reply)),
+      );
     },
   };
 
@@ -448,6 +489,7 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
   overviewRoutes(routes);
   productRoutes(routes);
   contentRoutes(routes);
+  creativeRoutes(routes);
   publicationRoutes(routes);
   campaignRoutes(routes);
   exceptionRoutes(routes);
@@ -458,5 +500,5 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
 
 export interface RouteKit {
   get(path: string, handler: Handler, options?: { role?: Role }): void;
-  post(path: string, handler: Handler, options?: { role?: Role }): void;
+  post(path: string, handler: Handler, options?: { role?: Role; bodyLimit?: number }): void;
 }

@@ -19,6 +19,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
     "@autopilot/contracts": "workspace:*",
     "@autopilot/database": "workspace:*",
     "@autopilot/observability": "workspace:*",

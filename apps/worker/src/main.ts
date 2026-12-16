@@ -28,6 +28,15 @@ const providers = createProviderRegistry({
   pool,
   nodeEnv: config.nodeEnv,
   mockProviders: config.mockProviders,
+  ...(config.creative.anthropicApiKey
+    ? {
+        anthropic: {
+          apiKey: config.creative.anthropicApiKey,
+          model: config.creative.model,
+          effort: config.creative.effort,
+        },
+      }
+    : {}),
 });
 const publishing = {
   production: config.nodeEnv === 'production',
@@ -46,6 +55,7 @@ const workers: Worker[] = [
       discoveryLimit: config.discoveryMaxProducts,
       breakers: new Map<string, CircuitBreaker>(),
       publishing,
+      aiMonthlyBudgetUsd: config.creative.monthlyBudgetUsd,
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
       media: {
         ffmpegPath: config.media.ffmpegPath,

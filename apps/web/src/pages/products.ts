@@ -389,7 +389,10 @@ export function productRoutes(routes: RouteKit): void {
             <h1 class="untrusted">${p.title}</h1>
             <p>${p.market} · ${p.sellerName ?? 'seller unknown'} · ${status(p.lifecycleStatus)}</p>
           </div>
-          <div class="actions">${actionButton(ctx, `/products/${p.id}/score`, 'Score now')}</div>
+          <div class="actions">
+            <a class="btn" href="/creative?market=${p.market}&amp;product=${p.id}">Make a video plan</a>
+            ${actionButton(ctx, `/products/${p.id}/score`, 'Score now')}
+          </div>
         </div>
         <div class="grid-2">
           ${panel('Score', breakdown, { note: `${scores.items.length} score${scores.items.length === 1 ? '' : 's'} on record` })}

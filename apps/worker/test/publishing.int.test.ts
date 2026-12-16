@@ -48,6 +48,7 @@ describe('publishing simulation (PostgreSQL)', () => {
       analytics: [new MockAnalyticsProvider()],
       media: [],
       content: [],
+      creative: [],
     };
     const publishing = {
       production: false,
@@ -61,6 +62,7 @@ describe('publishing simulation (PostgreSQL)', () => {
       logger,
       discoveryLimit: 10,
       breakers: new Map<string, CircuitBreaker>(),
+      aiMonthlyBudgetUsd: 10,
       blobs: new LocalFsBlobStore(tmpdir()),
       media: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
       publishing,

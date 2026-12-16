@@ -9,6 +9,14 @@ export { ManualAnalyticsProvider, ManualCatalogProvider, MANUAL_ID } from './man
 export { MockAffiliateProvider } from './mock/affiliate.js';
 export { MockAnalyticsProvider } from './mock/analytics.js';
 export { MockContentProvider } from './mock/content.js';
+export { MockCreativeWriter } from './mock/creative.js';
+export {
+  AnthropicCreativeWriter,
+  ANTHROPIC_ID,
+  DEFAULT_CREATIVE_MODEL,
+  type AnthropicCreativeOptions,
+  type CreativeEffort,
+} from './anthropic/creative.js';
 export { MockMediaProvider, silentWav } from './mock/media.js';
 export { MockPublishingProvider } from './mock/publishing.js';
 export {

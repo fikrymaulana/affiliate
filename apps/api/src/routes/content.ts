@@ -153,9 +153,12 @@ export function contentRoutes({ route, pool }: RouteKit): void {
     url: '/content/:contentId/render',
     roles: ['owner', 'reviewer', 'automation'],
     params: idParam('contentId'),
+    // Optional: use a generated clip uploaded in the Creative Studio instead of rendering.
+    body: z.object({ clipAssetId: z.uuid().optional() }),
     response: JobAccepted,
     status: 202,
-    handler: ({ domain: ctx, params }) => domain.requestContentRender(ctx, params.contentId),
+    handler: ({ domain: ctx, params, body }) =>
+      domain.requestContentRender(ctx, params.contentId, body),
   });
 
   route({

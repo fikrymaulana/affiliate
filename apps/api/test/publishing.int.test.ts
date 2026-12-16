@@ -28,6 +28,7 @@ const registry: ProviderRegistry = {
   analytics: [new MockAnalyticsProvider()],
   media: [],
   content: [],
+  creative: [],
 };
 
 describe('publishing endpoints (PostgreSQL)', () => {
