@@ -483,7 +483,7 @@ Exit criteria:
 
 ### Phase 10: Creative Studio
 
-**Status (2026-12-17): deployed on `kenia` as `db96fff` (migrations 012 and 013 applied), with the AI keys page; waiting for the owner to enter a key.**
+**Status (2026-12-17): deployed on `kenia` as `f710bd7` (migrations 012–014 applied), with the AI keys page and OpenAI-compatible endpoints; waiting for the owner to enter a key.**
 
 Architecture change, explained to the owner before building (owner's choices: Claude via the API now; finish at Step 8 without stitching clips):
 - **Writer:** a creative-writer interface in `@autopilot/contracts`. The Claude API adapter (`packages/providers/src/anthropic/creative.ts`) is the real one; the mock is used in development and tests. It runs only in the worker, as `creative-generation` runs, and is metered against `AI_MONTHLY_BUDGET_USD`.
