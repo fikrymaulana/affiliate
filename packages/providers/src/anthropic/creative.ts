@@ -3,7 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 import { knownPrice } from '@autopilot/contracts';
 import { ProviderError } from '../errors.js';
-import { PromptedCreativeWriter, SYSTEM, type Completion, type Price } from '../creative/base.js';
+import { PromptedCreativeWriter, type Completion, type Price } from '../creative/base.js';
 
 export const ANTHROPIC_ID = 'anthropic';
 export const DEFAULT_CREATIVE_MODEL = 'claude-opus-5-5';
@@ -39,6 +39,7 @@ export class AnthropicCreativeWriter extends PromptedCreativeWriter {
 
   protected async complete<T extends z.ZodType>(
     schema: T,
+    system: string,
     user: string,
   ): Promise<Completion<z.infer<T>>> {
     let response;
@@ -46,7 +47,7 @@ export class AnthropicCreativeWriter extends PromptedCreativeWriter {
       response = await this.client.beta.messages.parse({
         model: this.model,
         max_tokens: 16_000,
-        system: SYSTEM,
+        system,
         messages: [{ role: 'user', content: user }],
         output_config: { effort: this.effort, format: betaZodOutputFormat(schema) },
         // A policy decline is retried on a suitable model inside the same call.

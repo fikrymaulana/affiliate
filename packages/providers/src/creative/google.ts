@@ -5,7 +5,6 @@ import {
   parseJson,
   PromptedCreativeWriter,
   strictJsonSchema,
-  SYSTEM,
   type Completion,
   type Price,
 } from './base.js';
@@ -75,12 +74,13 @@ export class GeminiCreativeWriter extends PromptedCreativeWriter {
 
   protected async complete<T extends z.ZodType>(
     schema: T,
+    system: string,
     user: string,
   ): Promise<Completion<z.infer<T>>> {
     const body = await this.call(`/models/${encodeURIComponent(this.model)}:generateContent`, {
       method: 'POST',
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
+        systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: [{ text: user }] }],
         generationConfig: {
           maxOutputTokens: 16_000,

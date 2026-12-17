@@ -14,6 +14,20 @@ The Creative Studio turns one catalog product into a short-form video plan and p
 
 Every generated or edited concept set, storyboard and prompt set is stored as a numbered revision (`creative_revisions`). An edit must name the revision it started from, and a stale edit is refused (409 `REVISION_CONFLICT`). The project page can restore any earlier version as a new one.
 
+## Growth videos
+
+A **growth project** makes videos that sell nothing, to earn followers for a new account. It has no product. You start one from a market, an optional niche and an optional topic; with no topic, the writer proposes ideas for the niche.
+
+- **What's the same:** the flow (ideas, then script and storyboard, single-scene rewrites, prompts, files and history), the AI keys and the budget.
+- **What the writer must do** (`SYSTEM_GROWTH` in `packages/providers/src/creative/base.ts`):
+  - No selling, links, prices or brand promotion.
+  - Only well-established general facts, each cited as `general-knowledge` and shown under **Check before you film**.
+  - Test results left as `[your result]` for you to fill in after filming.
+  - No health, legal or financial advice.
+  - An ending that earns the follow (a series, a question).
+- **Defaults:** the educational style, and "filmed on a phone by one person, hands and voice only". Change them under Creative direction.
+- **No hand-off:** a growth project never becomes a content package (409 `NOT_A_PRODUCT_PROJECT`). Film it and post it from TikTok yourself.
+
 ## The writer
 
 The writer is chosen on the **AI keys** page (`/settings/ai`, owner only). You add entries, each a provider, key and model, and pick the active one. The worker reads the active entry at the start of every run, so a switch takes effect on the next run.

@@ -120,4 +120,20 @@ describe('AnthropicCreativeWriter', () => {
       retryable: true,
     });
   });
+
+  it('uses the growth rules and a topic block, with no product data, for growth videos', async () => {
+    const { client, calls } = fakeClient({});
+    const writer = new AnthropicCreativeWriter({ apiKey: 'test', client });
+    await writer.writeConcepts({
+      ...brief,
+      product: { title: '', facts: [] },
+      growth: { topic: 'Mitos baterai HP', niche: 'Gadgets and Technology' },
+    });
+    const req = calls[0] as { system: string; messages: { content: string }[] };
+    expect(req.system).toMatch(/sell nothing/);
+    expect(req.system).toMatch(/Never invent results/);
+    expect(req.messages[0]?.content).toContain('<topic>');
+    expect(req.messages[0]?.content).not.toContain('<product_data>');
+    expect(req.messages[0]?.content).toMatch(/video ideas/);
+  });
 });

@@ -57,6 +57,10 @@ export const CreativeAssetKind = z.enum([
   'other',
 ]);
 export const CreativeGenerateStep = z.enum(['concepts', 'storyboard', 'scene']);
+/** product: a video for one catalog product. growth: a follower-growth video with no product. */
+export const CreativeProjectKind = z.enum(['product', 'growth']);
+/** The evidence reference growth videos cite: general knowledge the creator checks before filming. */
+export const GENERAL_KNOWLEDGE = 'general-knowledge';
 
 const text = (max: number) => z.string().trim().max(max);
 const SceneKey = z.string().regex(/^s[0-9]{1,3}$/);
@@ -241,7 +245,13 @@ export const CreativeProject = z.object({
   selectedConceptId: z.string().nullable(),
   pendingRunId: Uuid.nullable(),
   settings: CreativeSettings,
-  product: CreativeProduct,
+  kind: CreativeProjectKind,
+  /** Product projects only. */
+  product: CreativeProduct.nullable(),
+  /** Growth projects only: what the videos are about. */
+  growth: z
+    .object({ topic: z.string(), niche: z.object({ id: Uuid, name: z.string() }).nullable() })
+    .nullable(),
   latest: z.object({
     concepts: CreativeRevision.nullable(),
     storyboard: CreativeRevision.nullable(),
@@ -259,15 +269,25 @@ export const CreativeProjectSummary = z.object({
   market: MarketCode,
   title: z.string(),
   status: CreativeProjectStatus,
-  productId: Uuid,
-  productTitle: z.string(),
+  kind: CreativeProjectKind,
+  productId: Uuid.nullable(),
+  productTitle: z.string().nullable(),
+  topic: z.string().nullable(),
   campaignId: Uuid.nullable(),
   updatedAt: DateTime,
 });
 export const CreativeProjectPage = page(CreativeProjectSummary);
 
+/**
+ * A product project gives `productId`. A growth project gives `kind: growth` with a market, and
+ * optionally a niche and a topic; without a topic the writer proposes ideas in the niche.
+ */
 export const CreativeProjectInput = z.object({
-  productId: Uuid,
+  kind: CreativeProjectKind.optional(),
+  productId: Uuid.optional(),
+  market: MarketCode.optional(),
+  nicheId: Uuid.optional(),
+  topic: text(300).optional(),
   campaignId: Uuid.optional(),
   title: text(120).min(1).optional(),
   settings: CreativeSettingsUpdate.optional(),
@@ -275,6 +295,8 @@ export const CreativeProjectInput = z.object({
 
 export const CreativeProjectUpdate = z.object({
   title: text(120).min(1).optional(),
+  /** Growth projects only. */
+  topic: text(300).optional(),
   settings: CreativeSettingsUpdate.optional(),
   archived: z.boolean().optional(),
 });
@@ -357,6 +379,8 @@ export type CreativeStoryboardDraft = z.infer<typeof CreativeStoryboardDraft>;
 export interface CreativeBrief {
   market: 'ID' | 'US';
   product: { title: string; facts: z.infer<typeof CreativeFact>[] };
+  /** Present for growth videos: no product, follower-growth rules apply. */
+  growth?: { topic: string; niche: string | null } | undefined;
   settings: CreativeSettings;
   /** One-off direction for this request. */
   note?: string | undefined;

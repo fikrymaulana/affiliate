@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.9.0
+  version: 1.10.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -3592,6 +3592,10 @@ components:
       type: string
       enum: [product_image, reference_image, brand_asset, logo, generated_clip, other]
     CreativeGenerateStep: { type: string, enum: [concepts, storyboard, scene] }
+    CreativeProjectKind:
+      type: string
+      description: product, a video for one catalog product; growth, a follower-growth video with no product.
+      enum: [product, growth]
     CreativeUserFact:
       type: object
       required: [text]
@@ -3687,7 +3691,7 @@ components:
         notes: { type: [string, "null"], maxLength: 500 }
     CreativeProject:
       type: object
-      required: [id, market, title, status, campaignId, contentId, selectedConceptId, pendingRunId, settings, product, latest, assets, createdBy, createdAt, updatedAt]
+      required: [id, market, title, status, campaignId, contentId, selectedConceptId, pendingRunId, settings, kind, product, growth, latest, assets, createdBy, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         market: { $ref: "#/components/schemas/MarketCode" }
@@ -3698,7 +3702,28 @@ components:
         selectedConceptId: { type: [string, "null"] }
         pendingRunId: { type: [string, "null"], format: uuid, description: A writer run in progress }
         settings: { $ref: "#/components/schemas/CreativeSettings" }
-        product: { $ref: "#/components/schemas/CreativeProduct" }
+        kind: { $ref: "#/components/schemas/CreativeProjectKind" }
+        product:
+          description: Product projects only.
+          oneOf:
+            - { $ref: "#/components/schemas/CreativeProduct" }
+            - { type: "null" }
+        growth:
+          description: Growth projects only.
+          oneOf:
+            - type: object
+              required: [topic, niche]
+              properties:
+                topic: { type: string }
+                niche:
+                  oneOf:
+                    - type: object
+                      required: [id, name]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                    - { type: "null" }
+            - { type: "null" }
         latest:
           type: object
           required: [concepts, storyboard, prompts]
@@ -3718,14 +3743,16 @@ components:
         updatedAt: { type: string, format: date-time }
     CreativeProjectSummary:
       type: object
-      required: [id, market, title, status, productId, productTitle, campaignId, updatedAt]
+      required: [id, market, title, status, kind, productId, productTitle, topic, campaignId, updatedAt]
       properties:
         id: { type: string, format: uuid }
         market: { $ref: "#/components/schemas/MarketCode" }
         title: { type: string }
         status: { $ref: "#/components/schemas/CreativeProjectStatus" }
-        productId: { type: string, format: uuid }
-        productTitle: { type: string }
+        kind: { $ref: "#/components/schemas/CreativeProjectKind" }
+        productId: { type: [string, "null"], format: uuid }
+        productTitle: { type: [string, "null"] }
+        topic: { type: [string, "null"] }
         campaignId: { type: [string, "null"], format: uuid }
         updatedAt: { type: string, format: date-time }
     CreativeProjectPage:
@@ -3736,9 +3763,13 @@ components:
         nextCursor: { $ref: "#/components/schemas/NextCursor" }
     CreativeProjectInput:
       type: object
-      required: [productId]
+      description: A product project gives productId. A growth project gives kind growth and a market, optionally a niche and a topic.
       properties:
+        kind: { $ref: "#/components/schemas/CreativeProjectKind" }
         productId: { type: string, format: uuid }
+        market: { $ref: "#/components/schemas/MarketCode" }
+        nicheId: { type: string, format: uuid }
+        topic: { type: string, maxLength: 300 }
         campaignId: { type: string, format: uuid }
         title: { type: string, minLength: 1, maxLength: 120 }
         settings: { type: object, description: Any CreativeSettings fields; the rest take defaults }
@@ -3746,6 +3777,7 @@ components:
       type: object
       properties:
         title: { type: string, minLength: 1, maxLength: 120 }
+        topic: { type: string, maxLength: 300, description: Growth projects only }
         settings: { type: object, description: Any CreativeSettings fields to change }
         archived: { type: boolean }
     CreativeGenerateInput:

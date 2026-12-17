@@ -5,7 +5,6 @@ import {
   parseJson,
   PromptedCreativeWriter,
   strictJsonSchema,
-  SYSTEM,
   type Completion,
   type Price,
 } from './base.js';
@@ -88,6 +87,7 @@ export class OpenAICompatibleWriter extends PromptedCreativeWriter {
 
   protected async complete<T extends z.ZodType>(
     schema: T,
+    system: string,
     user: string,
   ): Promise<Completion<z.infer<T>>> {
     const json = strictJsonSchema(schema);
@@ -96,7 +96,7 @@ export class OpenAICompatibleWriter extends PromptedCreativeWriter {
       body: JSON.stringify({
         model: this.model,
         messages: [
-          { role: 'system', content: SYSTEM },
+          { role: 'system', content: system },
           {
             role: 'user',
             content:

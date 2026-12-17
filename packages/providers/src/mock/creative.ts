@@ -42,6 +42,13 @@ export class MockCreativeWriter implements CreativeWriter, ProviderInfo {
 
   private async check(brief: CreativeBrief) {
     requireCapability(this.id, await this.getCapabilities(), CAPABILITY.creativeWriting);
+    // Growth videos have no product: the mock states one general fact for the creator to check.
+    if (brief.growth)
+      return {
+        text: `[mock] A general fact about ${brief.growth.topic || brief.growth.niche || 'the niche'}.`,
+        evidenceRef: 'general-knowledge',
+        source: 'recorded' as const,
+      };
     const fact = brief.product.facts.find((f) => f.source === 'recorded');
     if (!fact)
       throw new ProviderError(this.id, 'invalid_request', 'at least one recorded fact is required');
@@ -51,7 +58,9 @@ export class MockCreativeWriter implements CreativeWriter, ProviderInfo {
   async writeConcepts(brief: CreativeBrief & { count: number }) {
     this.faults.before('writeConcepts');
     const fact = await this.check(brief);
-    const t = brief.product.title;
+    const t = brief.growth
+      ? brief.growth.topic || brief.growth.niche || 'this topic'
+      : brief.product.title;
     const concepts: CreativeConceptDraft[] = Array.from({ length: brief.count }, (_, i) => {
       const style = brief.settings.style ?? STYLES[i % STYLES.length] ?? 'demonstration';
       return {
@@ -96,7 +105,9 @@ export class MockCreativeWriter implements CreativeWriter, ProviderInfo {
   async writeStoryboard(brief: CreativeBrief & { concept: CreativeConcept }) {
     this.faults.before('writeStoryboard');
     const fact = await this.check(brief);
-    const t = brief.product.title;
+    const t = brief.growth
+      ? brief.growth.topic || brief.growth.niche || 'this topic'
+      : brief.product.title;
     const lines = [brief.concept.hook, `[mock] This is ${t}.`, fact.text, brief.concept.cta];
     const seconds = brief.settings.durationSeconds / lines.length;
     const storyboard: CreativeStoryboardDraft = {
@@ -134,7 +145,7 @@ export class MockCreativeWriter implements CreativeWriter, ProviderInfo {
       index,
       current.durationSeconds,
       current.onScreenText,
-      brief.product.title,
+      brief.growth ? brief.growth.topic || 'this topic' : brief.product.title,
     );
     return {
       provider: this.id,

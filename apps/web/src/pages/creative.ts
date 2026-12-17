@@ -15,6 +15,7 @@ import type {
   CreativeSettings,
   CreativeStoryboard,
   JobAccepted,
+  Niche,
   Page,
   Product,
 } from '../types.js';
@@ -132,20 +133,48 @@ const revisionNote = (r: CreativeRevision | null | undefined): Html =>
 function steps(p: CreativeProject): Html {
   const sb = p.latest.storyboard;
   const items: [string, string, boolean][] = [
-    ['#product', 'Product', true],
+    ['#product', p.kind === 'growth' ? 'Topic' : 'Product', true],
     ['#direction', 'Direction', true],
     ['#concepts', 'Concepts', Boolean(p.selectedConceptId)],
     ['#storyboard', 'Storyboard', Boolean(sb)],
     ['#prompts', 'Prompts', p.latest.prompts.length > 0],
     ['#files', 'Files', p.assets.length > 0],
-    ['#handoff', 'Hand-off', Boolean(p.contentId)],
+    ...(p.kind === 'growth'
+      ? []
+      : ([['#handoff', 'Hand-off', Boolean(p.contentId)]] as [string, string, boolean][])),
   ];
   return html`<nav aria-label="Steps"><ol class="steps">
     ${items.map(([href, label, done], i) => html`<li><a href="${href}">${i + 1}. ${label}</a> <span class="muted">${done ? 'done' : ''}</span></li>`)}
   </ol></nav>`;
 }
 
+/** Growth projects: what the videos are about, and the rules the writer follows. */
+function topicPanel(ctx: PageContext, p: CreativeProject): Html {
+  const g = p.growth;
+  return panel(
+    'Topic',
+    html`<div class="panel-body">
+      <p>${g?.niche ? html`<strong>${g.niche.name}</strong> · ` : ''}${p.market}</p>
+      <form class="form-grid" method="post" action="/creative/${p.id}/topic">
+        ${formGuard(ctx)}
+        ${area('t-topic', 'topic', 'Topic (optional)', g?.topic ?? '', { max: 300, rows: 2, prose: true, hint: 'For example: phone battery myths, or cheap desk setup ideas. Leave empty and the writer proposes ideas for the niche.' })}
+        <div class="actions"><button class="btn" type="submit" ${p.status === 'archived' ? html`disabled` : ''}>Save topic</button></div>
+      </form>
+      <ul class="plain">
+        <li>These videos sell nothing: no links, prices or brand promotion.</li>
+        <li>Every fact is listed under "Check before you film".</li>
+        <li>Test results are left as [your result] for you to fill in after filming.</li>
+      </ul>
+    </div>`,
+    {
+      id: 'product',
+      note: 'A growth video helps the account get followers. It never becomes an affiliate post.',
+    },
+  );
+}
+
 function productPanel(p: CreativeProject): Html {
+  if (!p.product) return html``;
   return panel(
     'Product and evidence',
     html`<div class="panel-body">
@@ -315,8 +344,8 @@ function conceptsPanel(ctx: PageContext, p: CreativeProject): Html {
     ? html`<div class="panel-body cards">${concepts.map((c) => conceptCard(ctx, p, c, rev?.revision ?? 1))}</div>
         <div class="panel-body">${generateForm(ctx, p, 'concepts', 'Write new concepts', { confirm: 'Write a new set of concepts? The current set stays in the history, but you will need to choose a concept again.' })}</div>`
     : html`<div class="panel-body">
-        <p>The writer proposes three concepts from the product facts and your direction. You choose one before the storyboard is written.</p>
-        ${generateForm(ctx, p, 'concepts', 'Write concepts', { primary: true })}
+        <p>${p.kind === 'growth' ? 'The writer proposes three video ideas for your topic and niche, each a different format. You choose one before the script is written.' : 'The writer proposes three concepts from the product facts and your direction. You choose one before the storyboard is written.'}</p>
+        ${generateForm(ctx, p, 'concepts', p.kind === 'growth' ? 'Write ideas' : 'Write concepts', { primary: true })}
       </div>`;
   return panel('Concepts', body, { id: 'concepts', note: revisionNote(rev) });
 }
@@ -440,11 +469,16 @@ function storyboardPanel(ctx: PageContext, p: CreativeProject): Html {
       </div>
       <div class="panel-body">${sb.scenes.map((s) => sceneBlock(ctx, p, s, rev.revision, p.assets))}</div>
       <div class="panel-body">
-        <p><strong>Claims</strong></p>
+        <p><strong>${p.kind === 'growth' ? 'Check before you film' : 'Claims'}</strong></p>
         ${
-          sb.claims.length
-            ? html`<ul class="plain">${sb.claims.map((c) => html`<li>${c.claim} <span class="prov ${c.evidenceRefs.some((r) => r.startsWith('user:')) ? 'prov-est' : 'prov-fact'}">${c.evidenceRefs.some((r) => r.startsWith('user:')) ? 'relies on your input' : 'recorded evidence'}</span></li>`)}</ul>`
-            : html`<p class="muted">No factual claims.</p>`
+          p.kind === 'growth'
+            ? sb.claims.length
+              ? html`<p class="muted">General facts the script relies on. Check each one; change the script if it isn't true for your device or case.</p>
+                <ul class="plain">${sb.claims.map((c) => html`<li>${c.claim}</li>`)}</ul>`
+              : html`<p class="muted">The script states no facts.</p>`
+            : sb.claims.length
+              ? html`<ul class="plain">${sb.claims.map((c) => html`<li>${c.claim} <span class="prov ${c.evidenceRefs.some((r) => r.startsWith('user:')) ? 'prov-est' : 'prov-fact'}">${c.evidenceRefs.some((r) => r.startsWith('user:')) ? 'relies on your input' : 'recorded evidence'}</span></li>`)}</ul>`
+              : html`<p class="muted">No factual claims.</p>`
         }
       </div>
       <div class="panel-body">${generateForm(ctx, p, 'storyboard', 'Write the storyboard again', { confirm: 'Write a new storyboard? The current one stays in the history.' })}</div>`,
@@ -664,7 +698,7 @@ export function creativeRoutes(routes: RouteKit): void {
   routes.get('/creative', async (ctx) => {
     const market =
       ctx.query.market === 'ID' || ctx.query.market === 'US' ? ctx.query.market : undefined;
-    const [list, products, campaigns] = await Promise.all([
+    const [list, products, campaigns, niches] = await Promise.all([
       ctx.api.get<Page<CreativeProjectSummary>>('/creative/projects', {
         market,
         limit: 50,
@@ -672,13 +706,14 @@ export function creativeRoutes(routes: RouteKit): void {
       }),
       ctx.api.get<Page<Product>>('/products', { market, limit: 100 }),
       ctx.api.get<Page<Campaign>>('/campaigns', { market, status: 'active', limit: 50 }),
+      ctx.api.get<Page<Niche>>('/niches', { limit: 100 }),
     ]);
     const preselect = ctx.query.product;
     return ctx.render(
       { title: 'Creative Studio', nav: 'creative' },
       html`<div class="page-head"><div>
           <h1>Creative Studio</h1>
-          <p>Turn a product into video concepts, a storyboard and ready-to-paste prompts for Google Flow, Gemini or another AI video tool.</p>
+          <p>Plan videos: for a product you promote, or growth videos that earn followers for a new account. Each gets concepts, a storyboard, and prompts for Google Flow, Gemini or another AI video tool.</p>
         </div></div>
         ${filters(
           '/creative',
@@ -699,14 +734,34 @@ export function creativeRoutes(routes: RouteKit): void {
                   <thead><tr><th scope="col">Project</th><th scope="col">Market</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
                   <tbody>${list.items.map(
                     (p) => html`<tr>
-                    <td><a class="title" href="/creative/${p.id}">${p.title}</a><br /><span class="muted untrusted">${p.productTitle}</span></td>
+                    <td><a class="title" href="/creative/${p.id}">${p.title}</a><br /><span class="muted untrusted">${p.kind === 'growth' ? `Growth video${p.topic ? `: ${p.topic}` : ''}` : (p.productTitle ?? '')}</span></td>
                     <td class="market">${p.market}</td><td>${projectStatus(p.status)}</td><td>${time(p.updatedAt)}</td></tr>`,
                   )}</tbody>
                 </table></div>${nextPage('/creative', ctx.query, list.nextCursor)}`
-              : html`<p class="empty">No projects yet. Start one with a product from your catalog.</p>`,
+              : html`<p class="empty">No projects yet. Start a growth video to build your following, or one for a product from your catalog.</p>`,
           )}
+          <div class="stack">
+          <form class="panel" method="post" action="/creative/growth">
+            <header><h2>New growth video</h2><p>Useful or entertaining videos that sell nothing, to grow a new account.</p></header>
+            ${formGuard(ctx)}
+            <div class="panel-body form-grid">
+              ${select(
+                'g-market',
+                'market',
+                'Market',
+                [
+                  ['ID', 'Indonesia (Indonesian)'],
+                  ['US', 'United States (English)'],
+                ],
+                market ?? 'ID',
+              )}
+              ${select('g-niche', 'nicheId', 'Niche', [['', 'No niche'], ...niches.items.map((n): [string, string] => [n.id, n.name])], niches.items.find((n) => /gadget/i.test(n.name))?.id ?? '')}
+              ${area('g-topic', 'topic', 'Topic (optional)', '', { max: 300, rows: 2, prose: true, hint: 'For example: phone battery myths. Leave empty for ideas.' })}
+              <div class="actions"><button class="btn btn-primary" type="submit">Start growth video</button></div>
+            </div>
+          </form>
           <form class="panel" method="post" action="/creative">
-            <header><h2>New project</h2></header>
+            <header><h2>New product video</h2></header>
             ${formGuard(ctx)}
             <div class="panel-body form-grid">
               ${
@@ -725,6 +780,7 @@ export function creativeRoutes(routes: RouteKit): void {
               }
             </div>
           </form>
+          </div>
         </div>`,
     );
   });
@@ -743,6 +799,38 @@ export function creativeRoutes(routes: RouteKit): void {
     return ctx.back(`/creative/${p.id}`, {
       kind: 'ok',
       text: 'Project started. Check the direction, then write concepts.',
+    });
+  });
+
+  routes.post('/creative/growth', async (ctx) => {
+    const p = await ctx.api.send<CreativeProject>(
+      'POST',
+      '/creative/projects',
+      {
+        kind: 'growth',
+        market: ctx.form.market === 'US' ? 'US' : 'ID',
+        ...(ctx.form.nicheId ? { nicheId: ctx.form.nicheId } : {}),
+        ...(ctx.form.topic?.trim() ? { topic: ctx.form.topic.trim() } : {}),
+      },
+      { idempotencyKey: ctx.form._idem },
+    );
+    return ctx.back(`/creative/${p.id}`, {
+      kind: 'ok',
+      text: 'Growth project started. It is set up for hands and voice, filmed on a phone; change that under Creative direction, then write ideas.',
+    });
+  });
+
+  routes.post('/creative/:id/topic', async (ctx) => {
+    const id = ctx.params.id ?? '';
+    await ctx.api.send(
+      'PATCH',
+      `/creative/projects/${enc(id)}`,
+      { topic: ctx.form.topic ?? '' },
+      { idempotencyKey: ctx.form._idem },
+    );
+    return ctx.back(`/creative/${id}#product`, {
+      kind: 'ok',
+      text: 'Topic saved. It applies to the next thing you write.',
     });
   });
 
@@ -767,12 +855,12 @@ export function creativeRoutes(routes: RouteKit): void {
         ${busy ? html`<p class="flash" role="status">The writer is working on this project. This page refreshes every 5 seconds; it usually takes under a minute.</p>` : ''}
         ${steps(p)}
         <div class="grid-2">
-          <div class="stack">${productPanel(p)} ${directionPanel(ctx, p)}</div>
+          <div class="stack">${p.kind === 'growth' ? topicPanel(ctx, p) : productPanel(p)} ${directionPanel(ctx, p)}</div>
           <div class="stack">${conceptsPanel(ctx, p)}</div>
         </div>
         <div class="stack">
           ${storyboardPanel(ctx, p)} ${promptsPanel(ctx, p, tool)}
-          <div class="grid-2"><div class="stack">${filesPanel(ctx, p)}</div><div class="stack">${handoffPanel(ctx, p)} ${historyPanel(p, history.items)}</div></div>
+          <div class="grid-2"><div class="stack">${filesPanel(ctx, p)}</div><div class="stack">${p.kind === 'growth' ? '' : handoffPanel(ctx, p)} ${historyPanel(p, history.items)}</div></div>
         </div>`,
     );
   });

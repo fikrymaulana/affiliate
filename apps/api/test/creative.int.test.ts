@@ -93,8 +93,8 @@ describe('Creative Studio (PostgreSQL)', () => {
       style: null,
       aspectRatio: '9:16',
     });
-    expect(p.product.facts.map((f) => f.source)).toEqual(['recorded', 'recorded', 'user']);
-    expect(p.product.missing.join(' ')).toMatch(/No product URL/);
+    expect(p.product?.facts.map((f) => f.source)).toEqual(['recorded', 'recorded', 'user']);
+    expect(p.product?.missing.join(' ')).toMatch(/No product URL/);
 
     // Storyboard before a concept is refused.
     const early = await h.call('owner', 'POST', `/v1/creative/projects/${p.id}/generate`, {
@@ -353,6 +353,84 @@ describe('Creative Studio (PostgreSQL)', () => {
     });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('UNKNOWN_CLIP');
+  });
+
+  it('growth projects: no product, general-knowledge facts, phone-filming defaults, no hand-off', async () => {
+    const { rows } = await h.db.pool.query<{ id: string }>(
+      `INSERT INTO niches (name) VALUES ('Gadgets growth test') RETURNING id`,
+    );
+    const nicheId = rows[0]?.id ?? '';
+    const created = await h.call<CreativeProject>('owner', 'POST', '/v1/creative/projects', {
+      body: { kind: 'growth', market: 'ID', nicheId, topic: 'Mitos baterai HP' },
+    });
+    expect(created.status).toBe(201);
+    const p = created.body;
+    expect(p).toMatchObject({
+      kind: 'growth',
+      product: null,
+      title: 'Mitos baterai HP',
+      growth: { topic: 'Mitos baterai HP', niche: { id: nicheId, name: 'Gadgets growth test' } },
+    });
+    expect(p.settings).toMatchObject({ language: 'id-ID', style: 'educational' });
+    expect(p.settings.instructions).toMatch(/hands and voice/);
+
+    const bad = await h.call<{ code: string }>('owner', 'POST', '/v1/creative/projects', {
+      body: { kind: 'growth', market: 'ID', productId },
+    });
+    expect(bad.body.code).toBe('GROWTH_HAS_NO_PRODUCT');
+
+    const job = await h.call<{ runId: string }>(
+      'owner',
+      'POST',
+      `/v1/creative/projects/${p.id}/generate`,
+      { body: { step: 'concepts' } },
+    );
+    await work(p.id, job.body.runId);
+    let current = await project(p.id);
+    const concepts = current.latest.concepts?.data.concepts as CreativeConcept[];
+    expect(concepts).toHaveLength(3);
+    expect(concepts[0]?.usp.evidenceRefs).toEqual(['general-knowledge']);
+    await h.call('owner', 'POST', `/v1/creative/projects/${p.id}/concept`, {
+      body: { conceptId: 'c1' },
+    });
+    const sbJob = await h.call<{ runId: string }>(
+      'owner',
+      'POST',
+      `/v1/creative/projects/${p.id}/generate`,
+      { body: { step: 'storyboard' } },
+    );
+    await work(p.id, sbJob.body.runId);
+    current = await project(p.id);
+    const sb = current.latest.storyboard?.data as CreativeStoryboard;
+    expect(sb.claims.map((c) => c.evidenceRefs)).toEqual([['general-knowledge']]);
+
+    const prompts = await h.call('owner', 'POST', `/v1/creative/projects/${p.id}/prompts`, {
+      body: { target: 'generic' },
+    });
+    expect(prompts.status).toBe(201);
+    const handoff = await h.call<{ code: string }>(
+      'owner',
+      'POST',
+      `/v1/creative/projects/${p.id}/handoff`,
+    );
+    expect(handoff.status).toBe(409);
+    expect(handoff.body.code).toBe('NOT_A_PRODUCT_PROJECT');
+
+    const renamed = await h.call<CreativeProject>(
+      'owner',
+      'PATCH',
+      `/v1/creative/projects/${p.id}`,
+      { body: { topic: 'Cara cek watt charger' } },
+    );
+    expect(renamed.body.growth?.topic).toBe('Cara cek watt charger');
+    const list = await h.call<{
+      items: { id: string; kind: string; topic: string | null; productId: string | null }[];
+    }>('reviewer', 'GET', '/v1/creative/projects?market=ID');
+    expect(list.body.items.find((x) => x.id === p.id)).toMatchObject({
+      kind: 'growth',
+      productId: null,
+      topic: 'Cara cek watt charger',
+    });
   });
 
   async function keyFor(role: 'reviewer'): Promise<string> {

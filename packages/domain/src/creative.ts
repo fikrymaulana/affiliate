@@ -6,6 +6,7 @@ import {
   CreativePromptSet,
   CreativeSettings,
   CreativeStoryboard,
+  GENERAL_KNOWLEDGE,
   type ContentAngle,
   type CreativeAsset,
   type CreativeBrief,
@@ -42,6 +43,7 @@ import { startRun } from './operations.js';
 import { recordCost } from './publishing.js';
 import {
   conflict,
+  findMarket,
   forbidden,
   invalid,
   isoRequired,
@@ -155,8 +157,12 @@ interface ProjectRow extends KeysetRow {
   market: MarketCode;
   locale: Locale;
   market_id: string;
-  product_id: string;
-  product_title: string;
+  product_id: string | null;
+  product_title: string | null;
+  kind: 'product' | 'growth';
+  topic: string | null;
+  niche_id: string | null;
+  niche_name: string | null;
   campaign_id: string | null;
   title: string;
   status: CreativeProjectStatus;
@@ -173,13 +179,14 @@ interface ProjectRow extends KeysetRow {
 const PROJECT_KEYSET = { sort: 'cp.updated_at', sortType: 'timestamptz', id: 'cp.id' } as const;
 // A pending run only counts while it is queued or running, so a crashed worker can't leave a
 // project waiting forever.
-const PROJECT_SELECT = `SELECT cp.*, m.code AS market, m.locale, p.title AS product_title,
+const PROJECT_SELECT = `SELECT cp.*, m.code AS market, m.locale, p.title AS product_title, n.name AS niche_name,
                                (SELECT r.id FROM agent_runs r WHERE r.id = cp.pending_run_id
                                   AND r.status IN ('queued','running')) AS active_run_id,
                                ${sortKey(PROJECT_KEYSET)}
                           FROM creative_projects cp
                           JOIN markets m ON m.id = cp.market_id
-                          JOIN products p ON p.id = cp.product_id`;
+                          LEFT JOIN products p ON p.id = cp.product_id
+                          LEFT JOIN niches n ON n.id = cp.niche_id`;
 
 interface RevisionRow {
   id: string;
@@ -289,8 +296,10 @@ export async function listCreativeProjects(
     market: r.market,
     title: r.title,
     status: r.status,
+    kind: r.kind,
     productId: r.product_id,
     productTitle: r.product_title,
+    topic: r.topic,
     campaignId: r.campaign_id,
     updatedAt: isoRequired(r.updated_at),
   }));
@@ -298,8 +307,8 @@ export async function listCreativeProjects(
 
 export async function getCreativeProject(db: Queryable, id: string): Promise<CreativeProject> {
   const row = await projectRow(db, id);
-  const product = await loadProduct(db, row.product_id);
-  if (!product) throw notFound('Product');
+  const product = row.product_id ? await loadProduct(db, row.product_id) : undefined;
+  if (row.kind === 'product' && !product) throw notFound('Product');
   const concepts = await latestRevision(db, id, 'concepts');
   const storyboard = await latestRevision(db, id, 'storyboard');
   const prompts: CreativeRevision[] = [];
@@ -317,7 +326,15 @@ export async function getCreativeProject(db: Queryable, id: string): Promise<Cre
     selectedConceptId: row.selected_concept_id,
     pendingRunId: row.active_run_id,
     settings: row.settings,
-    product: productEvidence(product, row.settings),
+    kind: row.kind,
+    product: product ? productEvidence(product, row.settings) : null,
+    growth:
+      row.kind === 'growth'
+        ? {
+            topic: row.topic ?? '',
+            niche: row.niche_id ? { id: row.niche_id, name: row.niche_name ?? '' } : null,
+          }
+        : null,
     latest: {
       concepts: concepts ? toRevision(concepts) : null,
       storyboard: storyboard ? toRevision(storyboard) : null,
@@ -341,19 +358,33 @@ function mergeSettings(
   return merged;
 }
 
+/** Settings a growth project starts with: shot on a phone, hands and voice, educational. */
+export const GROWTH_DEFAULTS = {
+  style: 'educational',
+  instructions: 'Filmed on a phone by one person, hands and voice only (no face).',
+} as const;
+
 export async function createCreativeProject(
   ctx: DomainContext,
   input: {
-    productId: string;
+    kind?: 'product' | 'growth' | undefined;
+    productId?: string | undefined;
+    market?: MarketCode | undefined;
+    nicheId?: string | undefined;
+    topic?: string | undefined;
     campaignId?: string | undefined;
     title?: string | undefined;
     settings?: SettingsUpdate | undefined;
   },
 ): Promise<CreativeProject> {
+  if (input.kind === 'growth') return createGrowthProject(ctx, input);
+  if (!input.productId)
+    throw invalid('PRODUCT_REQUIRED', 'Choose a product, or make a growth project.');
+  const productId = input.productId;
   return withTransaction(ctx.pool, async (tx) => {
     const { rows } = await tx.query<{ market_id: string; locale: Locale; title: string }>(
       `SELECT p.market_id, m.locale, p.title FROM products p JOIN markets m ON m.id = p.market_id WHERE p.id = $1`,
-      [input.productId],
+      [productId],
     );
     const product = rows[0];
     if (!product) throw missingReference('Product');
@@ -370,7 +401,7 @@ export async function createCreativeProject(
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
       [
         product.market_id,
-        input.productId,
+        productId,
         input.campaignId ?? null,
         (input.title ?? product.title).slice(0, 120),
         settings,
@@ -388,17 +419,79 @@ export async function createCreativeProject(
   });
 }
 
+/** A follower-growth project: a niche and topic, no product, never handed off. */
+async function createGrowthProject(
+  ctx: DomainContext,
+  input: {
+    market?: MarketCode | undefined;
+    nicheId?: string | undefined;
+    topic?: string | undefined;
+    productId?: string | undefined;
+    campaignId?: string | undefined;
+    title?: string | undefined;
+    settings?: SettingsUpdate | undefined;
+  },
+): Promise<CreativeProject> {
+  if (input.productId || input.campaignId)
+    throw invalid('GROWTH_HAS_NO_PRODUCT', 'A growth project has no product or campaign.');
+  if (!input.market) throw invalid('MARKET_REQUIRED', 'Choose the market the videos are for.');
+  const marketCode = input.market;
+  return withTransaction(ctx.pool, async (tx) => {
+    const market = await findMarket(tx, marketCode);
+    const { rows: loc } = await tx.query<{ locale: Locale }>(
+      'SELECT locale FROM markets WHERE id = $1',
+      [market.id],
+    );
+    const locale = loc[0]?.locale ?? 'en-US';
+    let nicheName: string | null = null;
+    if (input.nicheId) {
+      const { rows } = await tx.query<{ name: string }>('SELECT name FROM niches WHERE id = $1', [
+        input.nicheId,
+      ]);
+      if (!rows[0]) throw missingReference('Niche');
+      nicheName = rows[0].name;
+    }
+    const topic = input.topic?.trim() ?? '';
+    const settings = mergeSettings(
+      { ...defaultSettings(locale), ...GROWTH_DEFAULTS },
+      input.settings,
+      locale,
+    );
+    const title = (
+      input.title ??
+      (topic || (nicheName ? `${nicheName} growth videos` : 'Growth videos'))
+    ).slice(0, 120);
+    const { rows: created } = await tx.query<{ id: string }>(
+      `INSERT INTO creative_projects (market_id, kind, topic, niche_id, title, settings, created_by)
+       VALUES ($1, 'growth', $2, $3, $4, $5, $6) RETURNING id`,
+      [market.id, topic, input.nicheId ?? null, title, settings, ctx.actor.name],
+    );
+    const id = (created[0] as { id: string }).id;
+    await recordAudit(tx, ctx, {
+      action: 'creative_project.created',
+      resourceType: 'creative_project',
+      resourceId: id,
+      marketId: market.id,
+      details: { kind: 'growth', nicheId: input.nicheId ?? null },
+    });
+    return getCreativeProject(tx, id);
+  });
+}
+
 export async function updateCreativeProject(
   ctx: DomainContext,
   id: string,
   input: {
     title?: string | undefined;
+    topic?: string | undefined;
     settings?: SettingsUpdate | undefined;
     archived?: boolean | undefined;
   },
 ): Promise<CreativeProject> {
   return withTransaction(ctx.pool, async (tx) => {
     const row = await projectRow(tx, id, true);
+    if (input.topic !== undefined && row.kind !== 'growth')
+      throw invalid('NOT_A_GROWTH_PROJECT', 'Only a growth project has a topic.');
     const settings = input.settings
       ? mergeSettings(row.settings, input.settings, row.locale)
       : row.settings;
@@ -407,8 +500,8 @@ export async function updateCreativeProject(
     if (input.archived === false && row.status === 'archived')
       status = await statusFromRevisions(tx, row);
     await tx.query(
-      `UPDATE creative_projects SET title = $2, settings = $3, status = $4, updated_at = now() WHERE id = $1`,
-      [id, input.title ?? row.title, settings, status],
+      `UPDATE creative_projects SET title = $2, settings = $3, status = $4, topic = $5, updated_at = now() WHERE id = $1`,
+      [id, input.title ?? row.title, settings, status, input.topic ?? row.topic],
     );
     await recordAudit(tx, ctx, {
       action: 'creative_project.updated',
@@ -885,10 +978,12 @@ export async function runCreativeGeneration(
   const { projectId, runId, request } = options;
   try {
     const row = await projectRow(ctx.pool, projectId);
-    const product = await loadProduct(ctx.pool, row.product_id);
-    if (!product) throw notFound('Product');
-    const evidence = productEvidence(product, row.settings);
-    if (!evidence.facts.some((f) => f.source === 'recorded'))
+    const product = row.product_id ? await loadProduct(ctx.pool, row.product_id) : undefined;
+    if (row.kind === 'product' && !product) throw notFound('Product');
+    const evidence = product
+      ? productEvidence(product, row.settings)
+      : { facts: [] as ReturnType<typeof productEvidence>['facts'] };
+    if (product && !evidence.facts.some((f) => f.source === 'recorded'))
       throw invalid(
         'INSUFFICIENT_EVIDENCE',
         'The product has no recorded facts to build content from.',
@@ -901,11 +996,17 @@ export async function runCreativeGeneration(
       );
     const brief: CreativeBrief = {
       market: row.market,
-      product: { title: product.title, facts: evidence.facts },
+      product: { title: product?.title ?? '', facts: evidence.facts },
+      ...(row.kind === 'growth'
+        ? { growth: { topic: row.topic ?? '', niche: row.niche_name } }
+        : {}),
       settings: row.settings,
       note: request.note,
     };
-    const refs = new Set(evidence.facts.map((f) => f.evidenceRef));
+    // Growth videos cite general knowledge, which the creator checks before filming.
+    const refs = new Set(
+      row.kind === 'growth' ? [GENERAL_KNOWLEDGE] : evidence.facts.map((f) => f.evidenceRef),
+    );
 
     let kind: CreativeRevisionKind;
     let data: object;
@@ -1240,6 +1341,11 @@ export async function handOffCreativeProject(ctx: DomainContext, projectId: stri
   return withTransaction(ctx.pool, async (tx) => {
     const row = await projectRow(tx, projectId, true);
     assertEditable(row);
+    if (row.kind === 'growth' || !row.product_id)
+      throw conflict(
+        'NOT_A_PRODUCT_PROJECT',
+        'A growth video sells nothing, so it has no content package. Film it and post it from TikTok.',
+      );
     if (row.content_id)
       throw conflict('ALREADY_HANDED_OFF', 'This project already has a content package.', {
         contentId: row.content_id,

@@ -5,7 +5,6 @@ import {
   parseJson,
   PromptedCreativeWriter,
   strictJsonSchema,
-  SYSTEM,
   type Completion,
   type Price,
 } from './base.js';
@@ -74,13 +73,14 @@ export class OpenAICreativeWriter extends PromptedCreativeWriter {
 
   protected async complete<T extends z.ZodType>(
     schema: T,
+    system: string,
     user: string,
   ): Promise<Completion<z.infer<T>>> {
     const body = await this.call('/responses', {
       method: 'POST',
       body: JSON.stringify({
         model: this.model,
-        instructions: SYSTEM,
+        instructions: system,
         input: [{ role: 'user', content: user }],
         max_output_tokens: 16_000,
         text: {

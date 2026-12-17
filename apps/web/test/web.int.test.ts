@@ -728,4 +728,57 @@ describe('dashboard against the real API (PostgreSQL)', () => {
     });
     expect((await b.get('/settings/ai')).body).toContain('points at this server itself');
   });
+
+  it('Creative Studio growth video: start from a niche, write ideas, no hand-off, facts to check', async () => {
+    const b = new Browser(web);
+    await b.login('owner');
+    const list = await b.get('/creative?market=ID');
+    expect(list.body).toContain('New growth video');
+    const started = await b.submit('/creative?market=ID', '/creative/growth', {
+      market: 'ID',
+      nicheId: '',
+      topic: 'Mitos baterai HP',
+    });
+    expect(started.statusCode).toBe(303);
+    const url = String(started.headers.location);
+    const id = url.split('/')[2] ?? '';
+    let page = await b.get(url);
+    expect(page.body).toContain('Growth project started.');
+    expect(page.body).toContain('These videos sell nothing');
+    expect(page.body).toContain('Write ideas');
+    expect(page.body).not.toContain('id="handoff"');
+
+    await b.submit(url, `/creative/${id}/generate`, { step: 'concepts' });
+    const writer = new MockCreativeWriter();
+    const pending = async () =>
+      (
+        await h.db.pool.query<{ pending_run_id: string }>(
+          'SELECT pending_run_id FROM creative_projects WHERE id = $1',
+          [id],
+        )
+      ).rows[0]?.pending_run_id ?? '';
+    await runCreativeGeneration(ctx, writer, {
+      projectId: id,
+      runId: await pending(),
+      monthlyBudgetUsd: 10,
+      request: { step: 'concepts' },
+    });
+    await b.submit(url, `/creative/${id}/concept`, { conceptId: 'c1' });
+    await b.submit(url, `/creative/${id}/generate`, { step: 'storyboard' });
+    await runCreativeGeneration(ctx, writer, {
+      projectId: id,
+      runId: await pending(),
+      monthlyBudgetUsd: 10,
+      request: { step: 'storyboard' },
+    });
+    page = await b.get(url);
+    expect(page.body).toContain('Check before you film');
+    expect(page.body).not.toContain('Create content package');
+
+    await b.submit(url, `/creative/${id}/topic`, { topic: 'Cara cek watt charger' });
+    expect((await b.get(url)).body).toContain('Cara cek watt charger');
+    expect((await b.get('/creative?market=ID')).body).toContain(
+      'Growth video: Cara cek watt charger',
+    );
+  });
 });
