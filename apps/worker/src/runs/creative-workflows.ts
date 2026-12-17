@@ -28,6 +28,8 @@ async function writerFor(deps: CreativeDeps) {
       apiKey: active.apiKey,
       model: active.model,
       price: active.price,
+      baseUrl: active.baseUrl,
+      structuredOutput: active.structuredOutput,
       effort: deps.aiEffort,
     });
   const fallback = deps.providers.creative[0];

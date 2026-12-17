@@ -105,6 +105,8 @@ export function aiRoutes({ route, pool, settings }: RouteKit): void {
         apiKey: c.apiKey,
         model: c.model,
         price: c.price,
+        baseUrl: c.baseUrl,
+        structuredOutput: c.structuredOutput,
       });
       return domain.recordAiCredentialTest(pool, params.credentialId, result);
     },

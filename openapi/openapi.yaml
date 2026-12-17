@@ -3776,16 +3776,25 @@ components:
         data: { type: object, additionalProperties: true }
 
     # ---------------- AI keys
-    AiProvider: { type: string, enum: [anthropic, openai, google] }
+    AiProvider: { type: string, enum: [anthropic, openai, google, openai_compatible] }
+    AiStructuredOutput:
+      type: string
+      description: How an OpenAI-compatible endpoint is asked for JSON (strict schema, or JSON mode with the schema in the prompt).
+      enum: [json_schema, json_object]
     AiCredential:
       type: object
-      required: [id, provider, label, model, keyHint, inputPricePerMTok, outputPricePerMTok, active, lastTestedAt, lastTestOk, lastTestMessage, createdBy, createdAt, updatedAt]
+      required: [id, provider, label, model, keyHint, baseUrl, structuredOutput, inputPricePerMTok, outputPricePerMTok, active, lastTestedAt, lastTestOk, lastTestMessage, createdBy, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         provider: { $ref: "#/components/schemas/AiProvider" }
         label: { type: string }
         model: { type: string }
         keyHint: { type: string, description: Last four characters of the key }
+        baseUrl: { type: [string, "null"], description: "OpenAI-compatible endpoints only, e.g. https://openrouter.ai/api/v1" }
+        structuredOutput:
+          oneOf:
+            - { $ref: "#/components/schemas/AiStructuredOutput" }
+            - { type: "null" }
         inputPricePerMTok: { type: [number, "null"], description: USD per million input tokens; null uses the known list price }
         outputPricePerMTok: { type: [number, "null"] }
         active: { type: boolean }
@@ -3818,8 +3827,10 @@ components:
         provider: { $ref: "#/components/schemas/AiProvider" }
         label: { type: string, minLength: 1, maxLength: 80 }
         model: { type: string, maxLength: 120 }
-        apiKey: { type: string, minLength: 8, maxLength: 500, writeOnly: true }
+        apiKey: { type: string, minLength: 1, maxLength: 500, writeOnly: true }
         copyKeyFrom: { type: string, format: uuid }
+        baseUrl: { type: string, maxLength: 300, description: Required for openai_compatible; refused for the other providers }
+        structuredOutput: { $ref: "#/components/schemas/AiStructuredOutput" }
         inputPricePerMTok: { type: number, minimum: 0, maximum: 1000 }
         outputPricePerMTok: { type: number, minimum: 0, maximum: 1000 }
         activate: { type: boolean }
@@ -3828,7 +3839,9 @@ components:
       properties:
         label: { type: string, minLength: 1, maxLength: 80 }
         model: { type: string, maxLength: 120 }
-        apiKey: { type: string, minLength: 8, maxLength: 500, writeOnly: true }
+        apiKey: { type: string, minLength: 1, maxLength: 500, writeOnly: true }
+        baseUrl: { type: string, maxLength: 300, description: Changing it requires apiKey in the same request }
+        structuredOutput: { $ref: "#/components/schemas/AiStructuredOutput" }
         inputPricePerMTok: { type: [number, "null"], minimum: 0, maximum: 1000 }
         outputPricePerMTok: { type: [number, "null"], minimum: 0, maximum: 1000 }
     AiActiveCredential:

@@ -203,6 +203,10 @@ fieldset.form-grid { border: 0; margin: 0; min-width: 0; }
 .choice input { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; }
 .choice .grow { min-width: 0; overflow-wrap: anywhere; }
 .check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
+fieldset.sub { border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; margin: 0; min-width: 0; }
+fieldset.sub legend { font-weight: 600; font-size: 0.9rem; padding: 0 0.25rem; }
+/* Fields for one provider only; without the script they stay visible under their legend. */
+.js [data-for-provider][hidden] { display: none; }
 code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
 
 /* Login */
@@ -294,7 +298,13 @@ export const JS = `
   // Model suggestions follow the chosen provider.
   document.querySelectorAll('select[data-model-list]').forEach(function (select) {
     var input = document.getElementById(select.getAttribute('data-model-list'));
-    var sync = function () { if (input) { input.setAttribute('list', 'models-' + select.value); } };
+    var form = select.form;
+    var sync = function () {
+      if (input) { input.setAttribute('list', 'models-' + select.value); }
+      if (form) form.querySelectorAll('[data-for-provider]').forEach(function (el) {
+        el.hidden = el.getAttribute('data-for-provider') !== select.value;
+      });
+    };
     select.addEventListener('change', function () { sync(); if (input) input.value = ''; });
     sync();
   });

@@ -3,6 +3,7 @@ import { CreativeConceptDrafts, type CreativeBrief } from '@autopilot/contracts'
 import {
   createCreativeWriter,
   GeminiCreativeWriter,
+  OpenAICompatibleWriter,
   OpenAICreativeWriter,
   strictJsonSchema,
 } from '../src/index.js';
@@ -240,5 +241,119 @@ describe('createCreativeWriter', () => {
     expect(
       createCreativeWriter({ provider: 'google', apiKey: 'k', model: 'gemini-4-neon' }).id,
     ).toBe('google');
+  });
+});
+
+describe('OpenAICompatibleWriter', () => {
+  const ok = (content: string, finish = 'stop') => ({
+    model: 'llama-4-70b',
+    choices: [{ finish_reason: finish, message: { content } }],
+    usage: { prompt_tokens: 1000, completion_tokens: 500 },
+  });
+
+  it('posts to {base}/chat/completions with a strict schema and refuses redirects', async () => {
+    const { fetch, calls } = fake(200, ok(JSON.stringify({ concepts: [concept] })));
+    const w = new OpenAICompatibleWriter({
+      apiKey: 'or-key',
+      model: 'meta/llama-4-70b',
+      baseUrl: 'https://openrouter.ai/api/v1/',
+      structuredOutput: 'json_schema',
+      price: { input: 0, output: 0 },
+      fetch,
+    });
+    const out = await w.writeConcepts(brief);
+    expect(calls[0]?.url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(calls[0]?.init.redirect).toBe('error');
+    expect((calls[0]?.init.headers as Record<string, string>).authorization).toBe('Bearer or-key');
+    const req = sent<{
+      messages: { role: string; content: string }[];
+      response_format: { type: string; json_schema: { strict: boolean; schema: Schema } };
+    }>(calls[0]?.init);
+    expect(req.messages[0]?.role).toBe('system');
+    expect(req.response_format.type).toBe('json_schema');
+    expect(req.response_format.json_schema.strict).toBe(true);
+    expect(req.response_format.json_schema.schema.additionalProperties).toBe(false);
+    expect(out.concepts).toHaveLength(1);
+    expect(out.usage).toMatchObject({ inputTokens: 1000, outputTokens: 500, costEstimate: '0.00' });
+  });
+
+  it('in JSON mode writes the schema into the prompt and tolerates a Markdown fence', async () => {
+    const { fetch, calls } = fake(
+      200,
+      ok('```json\n' + JSON.stringify({ concepts: [concept] }) + '\n```'),
+    );
+    const w = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'm',
+      baseUrl: 'http://10.0.0.5:11434/v1',
+      structuredOutput: 'json_object',
+      price: null,
+      fetch,
+    });
+    const out = await w.writeConcepts(brief);
+    const req = sent<{ messages: { content: string }[]; response_format: { type: string } }>(
+      calls[0]?.init,
+    );
+    expect(req.response_format).toEqual({ type: 'json_object' });
+    expect(req.messages[1]?.content).toMatch(/matches this JSON Schema/);
+    expect(out.concepts[0]?.hook).toBe('h');
+  });
+
+  it('reports cut-off and malformed answers, and checks the model against /models', async () => {
+    const cut = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'm',
+      baseUrl: 'https://x.test/v1',
+      structuredOutput: 'json_schema',
+      price: null,
+      fetch: fake(200, ok('{', 'length')).fetch,
+    });
+    await expect(cut.writeConcepts(brief)).rejects.toThrow(/cut off/);
+    const bad = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'm',
+      baseUrl: 'https://x.test/v1',
+      structuredOutput: 'json_schema',
+      price: null,
+      fetch: fake(200, ok('{"concepts":[{"title":1}]}')).fetch,
+    });
+    await expect(bad.writeConcepts(brief)).rejects.toThrow(/expected shape/);
+
+    const listed = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'llama-4',
+      baseUrl: 'https://x.test/v1',
+      structuredOutput: 'json_schema',
+      price: null,
+      fetch: fake(200, { data: [{ id: 'llama-4' }] }).fetch,
+    });
+    expect(await listed.checkModel()).toMatchObject({ ok: true });
+    const missing = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'nope',
+      baseUrl: 'https://x.test/v1',
+      structuredOutput: 'json_schema',
+      price: null,
+      fetch: fake(200, { data: [{ id: 'llama-4' }] }).fetch,
+    });
+    expect(await missing.checkModel()).toMatchObject({ ok: false });
+    const noList = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'm',
+      baseUrl: 'https://x.test/v1',
+      structuredOutput: 'json_schema',
+      price: null,
+      fetch: fake(404, { error: 'not found' }).fetch,
+    });
+    expect((await noList.checkModel()).message).toMatch(/no \/models list/);
+    const refused = new OpenAICompatibleWriter({
+      apiKey: 'k',
+      model: 'm',
+      baseUrl: 'https://x.test/v1',
+      structuredOutput: 'json_schema',
+      price: null,
+      fetch: fake(401, { error: { message: 'bad key' } }).fetch,
+    });
+    expect(await refused.checkModel()).toMatchObject({ ok: false });
   });
 });

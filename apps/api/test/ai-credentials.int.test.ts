@@ -168,4 +168,90 @@ describe('AI keys (PostgreSQL)', () => {
     );
     expect(JSON.stringify(rows)).not.toContain('sk-ant');
   });
+
+  it('OpenAI-compatible endpoints: base URL required and checked, key tied to its URL', async () => {
+    const base = {
+      provider: 'openai_compatible',
+      label: 'OpenRouter',
+      model: 'meta/llama-4',
+      apiKey: 'or-key-0000-AAAA',
+      inputPricePerMTok: 0.2,
+      outputPricePerMTok: 0.6,
+    };
+    const missing = await h.call<{ code: string }>('owner', 'POST', '/v1/ai/credentials', {
+      body: base,
+    });
+    expect(missing.body.code).toBe('ENDPOINT_REQUIRED');
+    for (const [url, code] of [
+      ['http://api:3000/v1', 'BLOCKED_ENDPOINT'],
+      ['http://127.0.0.1:11434/v1', 'BLOCKED_ENDPOINT'],
+      ['http://169.254.169.254/latest', 'BLOCKED_ENDPOINT'],
+      ['https://user:pw@openrouter.ai/api/v1', 'BAD_ENDPOINT_URL'],
+      ['ftp://openrouter.ai', 'BAD_ENDPOINT_URL'],
+    ] as const) {
+      const r = await h.call<{ code: string }>('owner', 'POST', '/v1/ai/credentials', {
+        body: { ...base, baseUrl: url },
+      });
+      expect(r.body.code, url).toBe(code);
+    }
+    const wrongProvider = await h.call<{ code: string }>('owner', 'POST', '/v1/ai/credentials', {
+      body: {
+        provider: 'anthropic',
+        label: 'x',
+        model: 'claude-opus-5-5',
+        apiKey: 'sk-ant-xxxxxxxx',
+        baseUrl: 'https://evil.test',
+      },
+    });
+    expect(wrongProvider.body.code).toBe('ENDPOINT_NOT_ALLOWED');
+
+    const created = await h.call<AiCredential>('owner', 'POST', '/v1/ai/credentials', {
+      body: { ...base, baseUrl: 'https://openrouter.ai/api/v1/' },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      baseUrl: 'https://openrouter.ai/api/v1',
+      structuredOutput: 'json_schema',
+    });
+
+    // The stored key can't be pointed at a new address without typing it again.
+    const moved = await h.call<{ code: string }>(
+      'owner',
+      'PATCH',
+      `/v1/ai/credentials/${created.body.id}`,
+      { body: { baseUrl: 'https://attacker.test/v1' } },
+    );
+    expect(moved.body.code).toBe('KEY_REQUIRED');
+    const copyElsewhere = await h.call<{ code: string }>('owner', 'POST', '/v1/ai/credentials', {
+      body: {
+        ...base,
+        apiKey: undefined,
+        copyKeyFrom: created.body.id,
+        baseUrl: 'https://attacker.test/v1',
+      },
+    });
+    expect(copyElsewhere.body.code).toBe('ENDPOINT_MISMATCH');
+    const sameEndpoint = await h.call<AiCredential>('owner', 'POST', '/v1/ai/credentials', {
+      body: {
+        ...base,
+        apiKey: undefined,
+        label: 'OpenRouter Qwen',
+        model: 'qwen/qwen-4',
+        copyKeyFrom: created.body.id,
+        baseUrl: 'https://openrouter.ai/api/v1',
+        structuredOutput: 'json_object',
+      },
+    });
+    expect(sameEndpoint.body).toMatchObject({ keyHint: '…AAAA', structuredOutput: 'json_object' });
+
+    await h.call('owner', 'PUT', '/v1/ai/active-credential', {
+      body: { credentialId: sameEndpoint.body.id },
+    });
+    expect(await activeAiCredential(h.db.pool, h.secrets)).toMatchObject({
+      provider: 'openai_compatible',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      structuredOutput: 'json_object',
+      apiKey: 'or-key-0000-AAAA',
+    });
+  });
 });

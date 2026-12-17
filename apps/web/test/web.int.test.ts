@@ -691,5 +691,41 @@ describe('dashboard against the real API (PostgreSQL)', () => {
     expect((await b.get('/settings/ai')).body).toContain(
       'Enter its input and output price per million tokens',
     );
+
+    // An OpenAI-compatible endpoint: base URL and output mode, shown by host in the chooser.
+    page = await b.get('/settings/ai');
+    expect(page.body).toContain('data-for-provider="openai_compatible"');
+    // Post the "Add a key" form directly: other forms on the page share its action.
+    const addKey = (fields: Record<string, string>) =>
+      b.post('/settings/ai', {
+        _csrf: decode(/name="_csrf" value="([^"]+)"/.exec(page.body)?.[1] ?? ''),
+        _idem: `web:${randomUUID()}`,
+        back: '/settings/ai',
+        ...fields,
+      });
+    await addKey({
+      provider: 'openai_compatible',
+      label: 'Groq',
+      model: 'llama-4-70b',
+      apiKey: 'gsk-test-ZZZZ',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      structuredOutput: 'json_object',
+      inputPrice: '0.1',
+      outputPrice: '0.3',
+    });
+    page = await b.get('/settings/ai');
+    expect(page.body).toContain('Key added.');
+    expect(page.body).toContain('OpenAI-compatible endpoint (api.groq.com)');
+    await addKey({
+      provider: 'openai_compatible',
+      label: 'Local',
+      model: 'm',
+      apiKey: 'none',
+      baseUrl: 'http://localhost:11434/v1',
+      structuredOutput: 'json_schema',
+      inputPrice: '0',
+      outputPrice: '0',
+    });
+    expect((await b.get('/settings/ai')).body).toContain('points at this server itself');
   });
 });

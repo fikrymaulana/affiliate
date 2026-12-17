@@ -3,6 +3,7 @@ import { AnthropicCreativeWriter, type CreativeEffort } from '../anthropic/creat
 import type { PromptedCreativeWriter, Price } from './base.js';
 import { GeminiCreativeWriter } from './google.js';
 import { OpenAICreativeWriter, type Fetch } from './openai.js';
+import { OpenAICompatibleWriter } from './compatible.js';
 
 export interface WriterConfig {
   provider: AiProvider;
@@ -11,6 +12,9 @@ export interface WriterConfig {
   /** Entered prices win; otherwise the known list price; otherwise unknown (metered as $0). */
   price?: Price | null | undefined;
   effort?: CreativeEffort | undefined;
+  /** OpenAI-compatible endpoints only. */
+  baseUrl?: string | null | undefined;
+  structuredOutput?: 'json_schema' | 'json_object' | null | undefined;
   fetch?: Fetch;
 }
 
@@ -38,6 +42,16 @@ export function createCreativeWriter(config: WriterConfig): PromptedCreativeWrit
         model: config.model,
         price,
         ...(config.fetch ? { fetch: config.fetch } : {}),
+      });
+    case 'openai_compatible':
+      if (!config.baseUrl) throw new Error('An OpenAI-compatible entry needs a base URL.');
+      return new OpenAICompatibleWriter({
+        apiKey: config.apiKey,
+        model: config.model,
+        baseUrl: config.baseUrl,
+        structuredOutput: config.structuredOutput ?? 'json_schema',
+        price,
+        fetch: config.fetch,
       });
   }
 }

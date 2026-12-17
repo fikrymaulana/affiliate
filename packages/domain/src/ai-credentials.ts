@@ -17,6 +17,8 @@ interface Row {
   model: string;
   secret_ref: string;
   key_hint: string;
+  base_url: string | null;
+  structured_output: 'json_schema' | 'json_object' | null;
   input_price_per_mtok: string | null;
   output_price_per_mtok: string | null;
   is_active: boolean;
@@ -34,6 +36,8 @@ const toCredential = (r: Row): AiCredential => ({
   label: r.label,
   model: r.model,
   keyHint: r.key_hint,
+  baseUrl: r.base_url,
+  structuredOutput: r.structured_output,
   inputPricePerMTok: r.input_price_per_mtok === null ? null : Number(r.input_price_per_mtok),
   outputPricePerMTok: r.output_price_per_mtok === null ? null : Number(r.output_price_per_mtok),
   active: r.is_active,
@@ -46,6 +50,81 @@ const toCredential = (r: Row): AiCredential => ({
 });
 
 const hint = (key: string) => `…${key.slice(-4)}`;
+
+// The app's own containers and the usual cloud metadata addresses: an endpoint URL must not point
+// the worker (with a key attached) at them. A self-hosted model is reached by its LAN or tailnet address.
+const BLOCKED_HOSTS = new Set([
+  'localhost',
+  'postgres',
+  'redis',
+  'n8n',
+  'api',
+  'worker',
+  'web',
+  'migrate',
+  'affiliate-postgres',
+  'affiliate-redis',
+  'affiliate-n8n',
+  'affiliate-api',
+  'affiliate-worker',
+  'affiliate-web',
+  'metadata.google.internal',
+]);
+
+/** Validates and normalizes an OpenAI-compatible base URL (no trailing slash). */
+export function checkEndpointUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw invalid(
+      'BAD_ENDPOINT_URL',
+      'Enter the full base URL, e.g. https://openrouter.ai/api/v1.',
+    );
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:')
+    throw invalid(
+      'BAD_ENDPOINT_URL',
+      'The base URL must start with https:// (or http:// for a server on your own network).',
+    );
+  if (url.username || url.password || url.search || url.hash)
+    throw invalid(
+      'BAD_ENDPOINT_URL',
+      'Put the key in the key field; the base URL takes no login, query or fragment.',
+    );
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    BLOCKED_HOSTS.has(host) ||
+    host.endsWith('.localhost') ||
+    /^127\./.test(host) ||
+    /^0\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    /^fe80:/.test(host) ||
+    host === 'fd00:ec2::254'
+  )
+    throw invalid(
+      'BLOCKED_ENDPOINT',
+      'That address points at this server itself or a metadata service. For a model running on this server, use its LAN or tailnet address.',
+    );
+  return url.toString().replace(/\/+$/, '');
+}
+
+/** Endpoint fields: required for openai_compatible, refused for the named providers. */
+function endpointFor(
+  provider: AiProvider,
+  baseUrl: string | null | undefined,
+  structuredOutput: 'json_schema' | 'json_object' | null | undefined,
+): [string | null, 'json_schema' | 'json_object' | null] {
+  if (provider !== 'openai_compatible') {
+    if (baseUrl)
+      throw invalid('ENDPOINT_NOT_ALLOWED', 'Only an OpenAI-compatible entry takes a base URL.');
+    return [null, null];
+  }
+  if (!baseUrl) throw invalid('ENDPOINT_REQUIRED', 'Enter the endpoint’s base URL.');
+  return [checkEndpointUrl(baseUrl), structuredOutput ?? 'json_schema'];
+}
 
 async function row(db: Queryable, id: string, lock = false): Promise<Row> {
   const { rows } = await db.query<Row>(
@@ -100,6 +179,8 @@ export async function createAiCredential(
     model: string;
     apiKey?: string | undefined;
     copyKeyFrom?: string | undefined;
+    baseUrl?: string | undefined;
+    structuredOutput?: 'json_schema' | 'json_object' | undefined;
     inputPricePerMTok?: number | undefined;
     outputPricePerMTok?: number | undefined;
     activate?: boolean | undefined;
@@ -111,12 +192,20 @@ export async function createAiCredential(
     input.inputPricePerMTok,
     input.outputPricePerMTok,
   );
+  const [baseUrl, structuredOutput] = endpointFor(
+    input.provider,
+    input.baseUrl,
+    input.structuredOutput,
+  );
   let apiKey = input.apiKey;
   if (input.copyKeyFrom) {
     if (apiKey) throw invalid('KEY_TWICE', 'Give a key or copy one from another entry, not both.');
     const source = await row(ctx.pool, input.copyKeyFrom);
     if (source.provider !== input.provider)
       throw invalid('PROVIDER_MISMATCH', 'Copy a key only from an entry of the same provider.');
+    // A key belongs to its endpoint: copying it elsewhere would send it to another service.
+    if (source.base_url !== baseUrl)
+      throw invalid('ENDPOINT_MISMATCH', 'Copy a key only to an entry with the same base URL.');
     apiKey = await vault.get(source.secret_ref);
   }
   if (!apiKey) throw invalid('KEY_REQUIRED', 'Enter the API key.');
@@ -124,8 +213,8 @@ export async function createAiCredential(
   try {
     return await withTransaction(ctx.pool, async (tx) => {
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO ai_credentials (provider, label, model, secret_ref, key_hint, input_price_per_mtok, output_price_per_mtok, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        `INSERT INTO ai_credentials (provider, label, model, secret_ref, key_hint, input_price_per_mtok, output_price_per_mtok, created_by, base_url, structured_output)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
         [
           input.provider,
           input.label,
@@ -135,6 +224,8 @@ export async function createAiCredential(
           inPrice,
           outPrice,
           ctx.actor.name,
+          baseUrl,
+          structuredOutput,
         ],
       );
       const id = (rows[0] as { id: string }).id;
@@ -148,6 +239,7 @@ export async function createAiCredential(
         details: {
           provider: input.provider,
           model: input.model,
+          baseUrl,
           keyHint: hint(apiKey),
           copiedFrom: input.copyKeyFrom ?? null,
         },
@@ -168,12 +260,23 @@ export async function updateAiCredential(
     label?: string | undefined;
     model?: string | undefined;
     apiKey?: string | undefined;
+    baseUrl?: string | undefined;
+    structuredOutput?: 'json_schema' | 'json_object' | undefined;
     inputPricePerMTok?: number | null | undefined;
     outputPricePerMTok?: number | null | undefined;
   },
 ): Promise<AiCredential> {
   const current = await row(ctx.pool, id);
   const model = input.model ?? current.model;
+  const [baseUrl, structuredOutput] = endpointFor(
+    current.provider,
+    input.baseUrl ?? current.base_url,
+    input.structuredOutput ?? current.structured_output,
+  );
+  // Sending the stored key to a new address needs the key typed again, so a borrowed session
+  // can't redirect it to another server.
+  if (baseUrl !== current.base_url && !input.apiKey)
+    throw invalid('KEY_REQUIRED', 'Enter the key again when you change the base URL.');
   const priceGiven =
     input.inputPricePerMTok !== undefined || input.outputPricePerMTok !== undefined;
   const [inPrice, outPrice] = pricesFor(
@@ -199,6 +302,7 @@ export async function updateAiCredential(
       `UPDATE ai_credentials SET label = $2, model = $3::varchar, secret_ref = COALESCE($4::text, secret_ref),
               key_hint = COALESCE($5::varchar, key_hint),
               input_price_per_mtok = $6, output_price_per_mtok = $7,
+              base_url = $8, structured_output = $9,
               -- A new key or model has not been tested yet.
               last_tested_at = CASE WHEN $4::text IS NULL AND $3::varchar = model THEN last_tested_at END,
               last_test_ok = CASE WHEN $4::text IS NULL AND $3::varchar = model THEN last_test_ok END,
@@ -213,6 +317,8 @@ export async function updateAiCredential(
         input.apiKey ? hint(input.apiKey) : null,
         inPrice,
         outPrice,
+        baseUrl,
+        structuredOutput,
       ],
     );
     await recordAudit(tx, ctx, {
@@ -271,6 +377,8 @@ export interface ResolvedCredential {
   model: string;
   apiKey: string;
   price: { input: number; output: number } | null;
+  baseUrl: string | null;
+  structuredOutput: 'json_schema' | 'json_object' | null;
 }
 
 async function resolve(vault: SecretVault, r: Row): Promise<ResolvedCredential> {
@@ -279,6 +387,8 @@ async function resolve(vault: SecretVault, r: Row): Promise<ResolvedCredential> 
     provider: r.provider,
     model: r.model,
     apiKey: await vault.get(r.secret_ref),
+    baseUrl: r.base_url,
+    structuredOutput: r.structured_output,
     price:
       r.input_price_per_mtok !== null && r.output_price_per_mtok !== null
         ? { input: Number(r.input_price_per_mtok), output: Number(r.output_price_per_mtok) }

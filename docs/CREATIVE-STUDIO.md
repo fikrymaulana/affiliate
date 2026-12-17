@@ -23,6 +23,7 @@ The writer is chosen on the **AI keys** page (`/settings/ai`, owner only). You a
 | Anthropic (Claude) | Messages API through `@anthropic-ai/sdk` | `output_config.format` (JSON schema), with server-side refusal fallbacks |
 | OpenAI | Responses API, `POST /v1/responses` (plain fetch) | `text.format` with `type: json_schema`, `strict: true` |
 | Google Gemini | `models/{model}:generateContent` (plain fetch) | `responseMimeType: application/json` with `responseJsonSchema` |
+| OpenAI-compatible endpoint | `POST {baseUrl}/chat/completions` (plain fetch), for OpenRouter, Groq, DeepSeek, a self-hosted Ollama or vLLM, … | `response_format` `json_schema` (strict), or `json_object` with the schema written into the prompt for services without schema support |
 
 How the writer works, whichever provider is active:
 - **Same prompts everywhere.** Every provider gets the same instructions and the same rules (`packages/providers/src/creative/base.ts`).
@@ -30,6 +31,12 @@ How the writer works, whichever provider is active:
 - **Product data stays data.** It is sent as JSON inside `<product_data>`, with `<` escaped.
 - **Testing a key costs nothing.** The Test button does a free model lookup at the provider, not a generation.
 - **Sources checked 2026-12-17:** OpenAI at developers.openai.com/api/docs; Gemini at aistudio.google.com/docs. The Gemini docs call `generateContent` the legacy API but keep it supported.
+
+**OpenAI-compatible endpoints.** The entry carries a base URL (the part before `/chat/completions`) and a JSON mode.
+- **Where the key goes:** it is sent only to that URL, and redirects are refused. Changing the URL requires typing the key again. A key can only be copied to an entry with the same URL.
+- **Blocked addresses:** the app's own containers (`api`, `postgres`, `redis`, `n8n`, …), `localhost`/`127.x`, and link-local or metadata addresses. A model running on this server is reached by its LAN or tailnet address.
+- **Test:** checks the model against `{baseUrl}/models` when the service lists models.
+- **Output checks:** services vary in how well they follow a schema, so every answer goes through the same validation as the named providers. If runs fail with "did not match the expected shape", switch the entry to JSON mode or pick a stronger model.
 
 **Keys.** A key is encrypted with `SECRETS_ENCRYPTION_KEY` in the secret store (`$DATA_DIR/secrets`, shared by the API and the worker). The database keeps only a reference and the last four characters, and the API never returns a key.
 - **Reusing a key:** "Add another model with this key" copies the stored key into a new entry, so you can switch between Opus, Sonnet and Haiku by picking one.

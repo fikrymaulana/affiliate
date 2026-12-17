@@ -25,6 +25,7 @@ export {
 } from './creative/base.js';
 export { OpenAICreativeWriter } from './creative/openai.js';
 export { GeminiCreativeWriter } from './creative/google.js';
+export { OpenAICompatibleWriter } from './creative/compatible.js';
 export { createCreativeWriter, type WriterConfig } from './creative/factory.js';
 export { MockMediaProvider, silentWav } from './mock/media.js';
 export { MockPublishingProvider } from './mock/publishing.js';

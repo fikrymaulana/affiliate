@@ -4,7 +4,13 @@ import { DateTime, Uuid } from './primitives.js';
 // AI provider keys for the Creative Studio writer. Keys are write-only: the API stores them
 // encrypted and only ever returns the last four characters.
 
-export const AiProvider = z.enum(['anthropic', 'openai', 'google']);
+export const AiProvider = z.enum(['anthropic', 'openai', 'google', 'openai_compatible']);
+
+/**
+ * How an OpenAI-compatible endpoint is asked for JSON: a strict JSON schema, or plain JSON mode with
+ * the schema described in the prompt, for services without schema support.
+ */
+export const AiStructuredOutput = z.enum(['json_schema', 'json_object']);
 export type AiProvider = z.infer<typeof AiProvider>;
 
 /**
@@ -52,6 +58,13 @@ export const AI_PROVIDERS: Record<
       { id: 'gemini-3.8-flash' },
     ],
   },
+  openai_compatible: {
+    label: 'OpenAI-compatible endpoint',
+    keyHint:
+      'Any service with an OpenAI-style /chat/completions endpoint (OpenRouter, Groq, DeepSeek, a self-hosted Ollama or vLLM). If it needs no key, enter any text, e.g. none.',
+    docsUrl: 'https://developers.openai.com/api/reference/resources/chat',
+    models: [],
+  },
 };
 
 /** List price of a model in USD per million tokens, when the app knows it. */
@@ -78,6 +91,9 @@ export const AiCredential = z.object({
   model: z.string(),
   /** Last four characters of the key, for recognising it. */
   keyHint: z.string(),
+  /** OpenAI-compatible endpoints only: the API base URL, e.g. https://openrouter.ai/api/v1. */
+  baseUrl: z.string().nullable(),
+  structuredOutput: AiStructuredOutput.nullable(),
   inputPricePerMTok: z.number().nullable(),
   outputPricePerMTok: z.number().nullable(),
   active: z.boolean(),
@@ -103,8 +119,11 @@ export const AiCredentialInput = z.object({
   label: z.string().trim().min(1).max(80),
   model: ModelId,
   /** The key, or `copyKeyFrom` to reuse the key of another entry of the same provider. */
-  apiKey: z.string().trim().min(8).max(500).optional(),
+  apiKey: z.string().trim().min(1).max(500).optional(),
   copyKeyFrom: Uuid.optional(),
+  /** Required for openai_compatible, refused for the others. */
+  baseUrl: z.string().trim().max(300).optional(),
+  structuredOutput: AiStructuredOutput.optional(),
   /** USD per million tokens. Required unless the app knows the model's list price. */
   inputPricePerMTok: Price.optional(),
   outputPricePerMTok: Price.optional(),
@@ -115,7 +134,9 @@ export const AiCredentialUpdate = z.object({
   label: z.string().trim().min(1).max(80).optional(),
   model: ModelId.optional(),
   /** Replaces the stored key. */
-  apiKey: z.string().trim().min(8).max(500).optional(),
+  apiKey: z.string().trim().min(1).max(500).optional(),
+  baseUrl: z.string().trim().max(300).optional(),
+  structuredOutput: AiStructuredOutput.optional(),
   inputPricePerMTok: Price.nullable().optional(),
   outputPricePerMTok: Price.nullable().optional(),
 });

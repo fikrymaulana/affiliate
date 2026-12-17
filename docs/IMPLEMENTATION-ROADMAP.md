@@ -497,6 +497,7 @@ Exit criteria:
 - [x] Dashboard flow including the multipart upload, copy buttons and restoring a version (`apps/web/test/web.int.test.ts`). Headless Chrome check at desktop and phone width in both themes: no console errors, no horizontal overflow, clipboard copy verified.
 - [x] Deployed on `kenia` as `973b969`: migration 012 applied, all containers healthy, `/creative` behind the login.
 - [x] AI keys page (owner's request): several keys and models from Anthropic, OpenAI and Google Gemini, encrypted at rest. Pick the active one to switch the writer; a key can be reused for another model; a free test checks the key and model. Migration 013, OpenAPI 1.9.0 (`apps/api/test/ai-credentials.int.test.ts`, `packages/providers/test/creative-writers.test.ts`).
+- [x] OpenAI-compatible endpoints (owner's request): base URL plus JSON mode per entry, key tied to its URL, internal and metadata addresses blocked. Migration 014, OpenAPI 1.9.0.
 - [ ] A key entered on `kenia`, and one real project written with it.
 
 ## 3. Parallel track R: real integrations (owner-driven, optional)
