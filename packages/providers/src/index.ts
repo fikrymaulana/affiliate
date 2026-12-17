@@ -17,6 +17,15 @@ export {
   type AnthropicCreativeOptions,
   type CreativeEffort,
 } from './anthropic/creative.js';
+export {
+  PromptedCreativeWriter,
+  strictJsonSchema,
+  type ModelCheck,
+  type Price,
+} from './creative/base.js';
+export { OpenAICreativeWriter } from './creative/openai.js';
+export { GeminiCreativeWriter } from './creative/google.js';
+export { createCreativeWriter, type WriterConfig } from './creative/factory.js';
 export { MockMediaProvider, silentWav } from './mock/media.js';
 export { MockPublishingProvider } from './mock/publishing.js';
 export {

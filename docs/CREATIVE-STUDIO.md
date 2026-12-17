@@ -16,13 +16,30 @@ Every generated or edited concept set, storyboard and prompt set is stored as a 
 
 ## The writer
 
-The writer is the **Claude API** (`ANTHROPIC_API_KEY`). The model is `CREATIVE_MODEL` (default `claude-opus-5-5`) at `CREATIVE_EFFORT` (default `medium`).
-- **Output:** the reply must match a JSON schema (structured outputs). The domain then trims lengths, assigns ids and drops claims that cite unknown evidence.
-- **Refusals:** server-side fallbacks (`fallbacks: "default"`) are on, so a policy decline is retried on another model within the same call.
-- **Product data:** sent inside `<product_data>` as JSON, with `<` escaped, and the instructions tell the model to treat it as data.
-- **Where it runs:** only in the worker (`creative-generation` runs), one at a time per project.
+The writer is chosen on the **AI keys** page (`/settings/ai`, owner only). You add entries, each a provider, key and model, and pick the active one. The worker reads the active entry at the start of every run, so a switch takes effect on the next run.
 
-**Budget.** Every call records its estimated cost in `operating_costs` (`content_generation`, metered, USD). A run is refused once the month's metered spend reaches `AI_MONTHLY_BUDGET_USD` (default 10). The check runs before each call, so one call can go slightly over the cap. Without a key, production has no writer: generation runs fail with "No creative writer is configured", and everything else, including prompts for a hand-written storyboard, still works.
+| Provider | API used | Structured output |
+|---|---|---|
+| Anthropic (Claude) | Messages API through `@anthropic-ai/sdk` | `output_config.format` (JSON schema), with server-side refusal fallbacks |
+| OpenAI | Responses API, `POST /v1/responses` (plain fetch) | `text.format` with `type: json_schema`, `strict: true` |
+| Google Gemini | `models/{model}:generateContent` (plain fetch) | `responseMimeType: application/json` with `responseJsonSchema` |
+
+How the writer works, whichever provider is active:
+- **Same prompts everywhere.** Every provider gets the same instructions and the same rules (`packages/providers/src/creative/base.ts`).
+- **Answers are checked.** Each answer is validated against the same schema, then normalized by the domain: lengths trimmed, ids assigned, claims citing unknown evidence dropped.
+- **Product data stays data.** It is sent as JSON inside `<product_data>`, with `<` escaped.
+- **Testing a key costs nothing.** The Test button does a free model lookup at the provider, not a generation.
+- **Sources checked 2026-12-17:** OpenAI at developers.openai.com/api/docs; Gemini at aistudio.google.com/docs. The Gemini docs call `generateContent` the legacy API but keep it supported.
+
+**Keys.** A key is encrypted with `SECRETS_ENCRYPTION_KEY` in the secret store (`$DATA_DIR/secrets`, shared by the API and the worker). The database keeps only a reference and the last four characters, and the API never returns a key.
+- **Reusing a key:** "Add another model with this key" copies the stored key into a new entry, so you can switch between Opus, Sonnet and Haiku by picking one.
+- **Removing an entry** destroys its stored key.
+- **With no entry active,** the writer falls back to `ANTHROPIC_API_KEY` (`CREATIVE_MODEL`, `CREATIVE_EFFORT`) if it is set. Otherwise generation runs fail with "No AI key is active".
+
+**Budget.** Every call records its estimated cost in `operating_costs` (`content_generation`, metered, USD). A run is refused once the month's metered spend reaches `AI_MONTHLY_BUDGET_USD` (default 10).
+- **Prices:** the app knows the list prices of the suggested Claude models. For any other model (all OpenAI and Gemini models), the entry must carry an input and output price per million tokens, or it can't be saved.
+- **Thinking tokens:** billed as output, which matches how both OpenAI and Gemini bill them.
+- **The cap can be overshot slightly:** it is checked before each call, so one call can go over.
 
 ## What the prompt adapters assume
 

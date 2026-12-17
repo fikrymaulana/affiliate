@@ -11,7 +11,8 @@ export type NavKey =
   | 'publications'
   | 'campaigns'
   | 'exceptions'
-  | 'reports';
+  | 'reports'
+  | 'ai';
 
 export interface Flash {
   kind: 'ok' | 'error';
@@ -28,7 +29,7 @@ export interface PageContext {
   assets: { css: string; js: string };
 }
 
-const NAV: { key: NavKey; href: string; label: string }[] = [
+const NAV: { key: NavKey; href: string; label: string; ownerOnly?: boolean }[] = [
   { key: 'overview', href: '/', label: 'Overview' },
   { key: 'products', href: '/products', label: 'Products' },
   { key: 'creative', href: '/creative', label: 'Creative Studio' },
@@ -37,6 +38,7 @@ const NAV: { key: NavKey; href: string; label: string }[] = [
   { key: 'campaigns', href: '/campaigns', label: 'Campaigns' },
   { key: 'exceptions', href: '/exceptions', label: 'Exceptions' },
   { key: 'reports', href: '/reports', label: 'Reports' },
+  { key: 'ai', href: '/settings/ai', label: 'AI keys', ownerOnly: true },
 ];
 
 function head(
@@ -126,7 +128,7 @@ export function page(
     <a class="brand" href="/">Affiliate Autopilot</a>
     <button class="btn btn-small nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
     <nav class="nav" id="nav" aria-label="Main">
-      <ul>${NAV.map(
+      <ul>${NAV.filter((item) => !item.ownerOnly || session.role === 'owner').map(
         (item) =>
           html`<li>
             <a href="${item.href}" ${item.key === options.nav ? html` aria-current="page"` : ''}

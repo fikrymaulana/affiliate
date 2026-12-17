@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Affiliate Autopilot API
-  version: 1.8.0
+  version: 1.9.0
   description: |
     Internal API contract for the Affiliate Autopilot application.
 
@@ -45,6 +45,8 @@ tags:
   - name: Reports
   - name: Creative
     description: AI Creative Studio. Concepts, storyboards and prompts for external AI video tools.
+  - name: AI
+    description: Keys and models for the Creative Studio writer (owner only).
   - name: Sessions
   - name: Exceptions
   - name: Audit
@@ -2059,6 +2061,135 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  # ------------------------------------------------------------------ AI keys
+  /ai/credentials:
+    get:
+      tags: [AI]
+      operationId: listAiCredentials
+      x-roles: [owner]
+      summary: List AI key entries (keys are never returned, only their last four characters)
+      responses:
+        "200":
+          description: Entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiCredentialList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    post:
+      tags: [AI]
+      operationId: createAiCredential
+      x-roles: [owner]
+      summary: Add a key and model for one provider
+      description: The key is stored encrypted (SECRETS_ENCRYPTION_KEY). Prices are required for models whose list price the app does not know. The first entry becomes active.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiCredentialInput" }
+      responses:
+        "201":
+          description: Entry created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiCredential" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /ai/credentials/{credentialId}:
+    parameters:
+      - $ref: "#/components/parameters/CredentialId"
+    patch:
+      tags: [AI]
+      operationId: updateAiCredential
+      x-roles: [owner]
+      summary: Rename, change the model or prices, or replace the key
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiCredentialUpdate" }
+      responses:
+        "200":
+          description: Entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiCredential" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    delete:
+      tags: [AI]
+      operationId: removeAiCredential
+      x-roles: [owner]
+      summary: Remove an entry and destroy its stored key
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Removed
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /ai/credentials/{credentialId}/test:
+    parameters:
+      - $ref: "#/components/parameters/CredentialId"
+    post:
+      tags: [AI]
+      operationId: testAiCredential
+      x-roles: [owner]
+      summary: Check the key and model with a free model lookup at the provider
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Result (also stored on the entry)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiCredentialTest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /ai/active-credential:
+    put:
+      tags: [AI]
+      operationId: setActiveAiCredential
+      x-roles: [owner]
+      summary: Choose the entry the Creative Studio writer uses (null to fall back to the server key)
+      description: Takes effect on the next writer run.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiActiveCredential" }
+      responses:
+        "200":
+          description: Entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiCredentialList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   # ------------------------------------------------------------------ Dashboard sessions
   /sessions:
     post:
@@ -2280,6 +2411,11 @@ components:
     ContentId:
       in: path
       name: contentId
+      required: true
+      schema: { type: string, format: uuid }
+    CredentialId:
+      in: path
+      name: credentialId
       required: true
       schema: { type: string, format: uuid }
     ProjectId:
@@ -3638,3 +3774,72 @@ components:
         baseRevision: { type: integer, minimum: 1, description: The latest revision the edit started from }
         note: { type: string, maxLength: 300 }
         data: { type: object, additionalProperties: true }
+
+    # ---------------- AI keys
+    AiProvider: { type: string, enum: [anthropic, openai, google] }
+    AiCredential:
+      type: object
+      required: [id, provider, label, model, keyHint, inputPricePerMTok, outputPricePerMTok, active, lastTestedAt, lastTestOk, lastTestMessage, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        provider: { $ref: "#/components/schemas/AiProvider" }
+        label: { type: string }
+        model: { type: string }
+        keyHint: { type: string, description: Last four characters of the key }
+        inputPricePerMTok: { type: [number, "null"], description: USD per million input tokens; null uses the known list price }
+        outputPricePerMTok: { type: [number, "null"] }
+        active: { type: boolean }
+        lastTestedAt: { type: [string, "null"], format: date-time }
+        lastTestOk: { type: [boolean, "null"] }
+        lastTestMessage: { type: [string, "null"] }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AiCredentialList:
+      type: object
+      required: [items, fallback, storageReady]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AiCredential" } }
+        fallback:
+          description: The writer used when no entry is active (ANTHROPIC_API_KEY), if configured.
+          oneOf:
+            - type: object
+              required: [provider, model]
+              properties:
+                provider: { $ref: "#/components/schemas/AiProvider" }
+                model: { type: string }
+            - { type: "null" }
+        storageReady: { type: boolean, description: Whether the server can store keys (SECRETS_ENCRYPTION_KEY) }
+    AiCredentialInput:
+      type: object
+      required: [provider, label, model]
+      description: Give `apiKey`, or `copyKeyFrom` to reuse the key of another entry of the same provider.
+      properties:
+        provider: { $ref: "#/components/schemas/AiProvider" }
+        label: { type: string, minLength: 1, maxLength: 80 }
+        model: { type: string, maxLength: 120 }
+        apiKey: { type: string, minLength: 8, maxLength: 500, writeOnly: true }
+        copyKeyFrom: { type: string, format: uuid }
+        inputPricePerMTok: { type: number, minimum: 0, maximum: 1000 }
+        outputPricePerMTok: { type: number, minimum: 0, maximum: 1000 }
+        activate: { type: boolean }
+    AiCredentialUpdate:
+      type: object
+      properties:
+        label: { type: string, minLength: 1, maxLength: 80 }
+        model: { type: string, maxLength: 120 }
+        apiKey: { type: string, minLength: 8, maxLength: 500, writeOnly: true }
+        inputPricePerMTok: { type: [number, "null"], minimum: 0, maximum: 1000 }
+        outputPricePerMTok: { type: [number, "null"], minimum: 0, maximum: 1000 }
+    AiActiveCredential:
+      type: object
+      required: [credentialId]
+      properties:
+        credentialId: { type: [string, "null"], format: uuid }
+    AiCredentialTest:
+      type: object
+      required: [ok, message, testedAt]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+        testedAt: { type: string, format: date-time }

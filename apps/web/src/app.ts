@@ -21,6 +21,7 @@ import {
 } from './layout.js';
 import { contentRoutes } from './pages/content.js';
 import { creativeRoutes, UPLOAD_LIMIT } from './pages/creative.js';
+import { aiRoutes } from './pages/ai.js';
 import { campaignRoutes } from './pages/campaigns.js';
 import { exceptionRoutes } from './pages/exceptions.js';
 import { overviewRoutes } from './pages/overview.js';
@@ -490,6 +491,7 @@ export async function buildWebApp(deps: WebDependencies): Promise<FastifyInstanc
   productRoutes(routes);
   contentRoutes(routes);
   creativeRoutes(routes);
+  aiRoutes(routes);
   publicationRoutes(routes);
   campaignRoutes(routes);
   exceptionRoutes(routes);

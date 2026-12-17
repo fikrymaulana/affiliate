@@ -20,6 +20,7 @@ import { publishingRoutes } from './routes/publishing.js';
 import { reportViewRoutes } from './routes/report-views.js';
 import { CREATIVE_UPLOAD_LIMIT } from '@autopilot/domain';
 import { creativeFileRoutes, creativeRoutes } from './routes/creative.js';
+import { aiRoutes } from './routes/ai.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { videoFileRoutes } from './routes/video-files.js';
 
@@ -108,6 +109,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         operationsRoutes(kit);
         importRoutes(kit);
         creativeRoutes(kit);
+        aiRoutes(kit);
         creativeFileRoutes(v1, deps.domain.pool, deps.domain.settings.blobs);
         reportViewRoutes(v1, deps.domain.pool, deps.domain.settings.reportLinks);
         videoFileRoutes(v1, deps.domain.pool, deps.domain.settings.blobs);

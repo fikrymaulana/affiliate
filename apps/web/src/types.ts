@@ -34,3 +34,6 @@ export type CreativeStoryboard = z.output<typeof C.CreativeStoryboard>;
 export type CreativeScene = z.output<typeof C.CreativeScene>;
 export type CreativePromptSet = z.output<typeof C.CreativePromptSet>;
 export type CreativeSettings = z.output<typeof C.CreativeSettings>;
+export type AiCredential = z.output<typeof C.AiCredential>;
+export type AiCredentialList = z.output<typeof C.AiCredentialList>;
+export type AiCredentialTest = z.output<typeof C.AiCredentialTest>;

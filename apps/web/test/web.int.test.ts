@@ -628,4 +628,68 @@ describe('dashboard against the real API (PostgreSQL)', () => {
     expect(restored.statusCode).toBe(303);
     expect((await b.get(url)).body).toContain('Version 1 restored as a new version.');
   });
+  it('AI keys: owner-only page, keys never shown, add another model with the same key, switch by selecting', async () => {
+    const rita = new Browser(web);
+    await rita.login('rita');
+    expect((await rita.get('/')).body).not.toContain('href="/settings/ai"');
+    expect((await rita.get('/settings/ai')).statusCode).toBe(403);
+
+    const b = new Browser(web);
+    await b.login('owner');
+    let page = await b.get('/settings/ai');
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('href="/settings/ai"');
+    expect(page.body).toContain('<datalist id="models-google">');
+
+    const key = 'sk-ant-web-test-key-LAST';
+    const added = await b.submit('/settings/ai', '/settings/ai', {
+      provider: 'anthropic',
+      label: 'Claude',
+      model: 'claude-opus-5-5',
+      apiKey: key,
+    });
+    expect(added.statusCode).toBe(303);
+    page = await b.get('/settings/ai');
+    expect(page.body).toContain('Key added.');
+    expect(page.body).not.toContain(key);
+    expect(page.body).toContain('…LAST');
+
+    // A second model on the same key, then switch to it by picking it.
+    const id = /name="copyKeyFrom" value="([0-9a-f-]{36})"/.exec(page.body)?.[1] ?? '';
+    const form =
+      new RegExp(
+        `<form[^>]*action="/settings/ai"[^>]*>(?:(?!</form>)[\\s\\S])*value="${id}"(?:(?!</form>)[\\s\\S])*</form>`,
+      ).exec(page.body)?.[0] ?? '';
+    const hidden: Record<string, string> = {};
+    for (const m of form.matchAll(
+      /<input\s+type="hidden"\s+name="([^"]+)"\s+value="([^"]*)"\s*\/?>/g,
+    ))
+      hidden[m[1] ?? ''] = decode(m[2] ?? '');
+    await b.post('/settings/ai', { ...hidden, model: 'claude-haiku-5-5', label: 'Claude Haiku' });
+    page = await b.get('/settings/ai');
+    const haikuId =
+      /value="([0-9a-f-]{36})"\s*\/>\s*<span class="grow"><strong>Claude Haiku/.exec(
+        page.body,
+      )?.[1] ?? '';
+    expect(haikuId).not.toBe('');
+    expect(page.body).toContain('data-autosubmit');
+    const switched = await b.submit('/settings/ai', '/settings/ai/active', {
+      credentialId: haikuId,
+    });
+    expect(switched.statusCode).toBe(303);
+    expect((await b.get('/settings/ai')).body).toContain(
+      'Now writing with Claude Haiku (claude-haiku-5-5).',
+    );
+
+    // Prices are required for a model without a known list price; the message comes back readable.
+    await b.submit('/settings/ai', '/settings/ai', {
+      provider: 'openai',
+      label: 'OpenAI',
+      model: 'gpt-6.3-astra',
+      apiKey: 'sk-proj-abcdefgh1234',
+    });
+    expect((await b.get('/settings/ai')).body).toContain(
+      'Enter its input and output price per million tokens',
+    );
+  });
 });

@@ -3,7 +3,9 @@ import type { z } from 'zod';
 import type { ApiRole } from '@autopilot/contracts';
 import type { Pool } from '@autopilot/database';
 import type { BlobStore } from '@autopilot/storage';
-import type { PublishingSettings } from '@autopilot/domain';
+import type { PublishingSettings, SecretVault } from '@autopilot/domain';
+import type { AiProvider } from '@autopilot/contracts';
+import type { ModelCheck, WriterConfig } from '@autopilot/providers';
 import type { ReportLinkSettings } from '../report-links.js';
 import type { HttpMetrics } from '../metrics.js';
 import { defineRoute, type RegisteredRoute, type RouteSpec } from '../route.js';
@@ -19,6 +21,12 @@ export interface DomainSettings {
   reportLinks: ReportLinkSettings;
   /** This instance's HTTP metrics, and BullMQ job counts when Redis is available. */
   metrics?: { http: HttpMetrics; queueCounts?: () => Promise<Record<string, number>> };
+  /** Encrypted store for AI keys; absent without SECRETS_ENCRYPTION_KEY. */
+  secrets?: SecretVault | undefined;
+  /** The writer used when no AI key entry is active (ANTHROPIC_API_KEY), if configured. */
+  aiFallback?: { provider: AiProvider; model: string } | null | undefined;
+  /** Replaces the provider model check (tests). */
+  aiCheck?: ((config: WriterConfig) => Promise<ModelCheck>) | undefined;
 }
 
 /** Binds route registration to one app, pool and registry. */

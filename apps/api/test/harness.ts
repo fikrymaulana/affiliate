@@ -1,5 +1,5 @@
 import type { OutgoingHttpHeaders } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { PgApiClientStore, type ApiClientRole } from '@autopilot/database';
 import { createTestDatabase, type TestDatabase } from '@autopilot/database/testing';
@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalFsBlobStore } from '@autopilot/storage';
+import { EncryptedFileSecretStore } from '@autopilot/providers';
 import type { PublishingSettings } from '@autopilot/domain';
 import { buildApp } from '../src/app.js';
 import { HttpMetrics } from '../src/metrics.js';
@@ -34,6 +35,9 @@ export interface Harness {
   logs: string[];
   /** Directory of the local blob store used for import evidence. */
   blobDir: string;
+  /** Encrypted secret store for AI keys (in a temporary directory). */
+  secrets: EncryptedFileSecretStore;
+  secretsDir: string;
   /** Calls the API as a role. Every response is validated against openapi.yaml. */
   call<T = Record<string, unknown>>(
     role: ApiClientRole,
@@ -67,6 +71,8 @@ export async function createHarness(
     keys[role] = (await store.create(`${role}-test`, role)).key;
   }
   const blobDir = await mkdtemp(join(tmpdir(), 'aa-blobs-'));
+  const secretsDir = await mkdtemp(join(tmpdir(), 'aa-secrets-'));
+  const secrets = new EncryptedFileSecretStore({ dir: secretsDir, key: randomBytes(32) });
   const { lines, logger } = captureLogger();
   const app = await buildApp({
     logger,
@@ -78,6 +84,15 @@ export async function createHarness(
       pool: db.pool,
       settings: {
         blobs: new LocalFsBlobStore(blobDir),
+        secrets,
+        aiFallback: { provider: 'anthropic', model: 'claude-opus-5-5' },
+        // No network in tests: a model ID containing "missing" fails the check.
+        aiCheck: (c) =>
+          Promise.resolve(
+            c.model.includes('missing')
+              ? { ok: false, message: `Not found (check the model ID): ${c.model}` }
+              : { ok: true, message: `Key accepted; ${c.model} is available.` },
+          ),
         metrics: { http: new HttpMetrics() },
         reportLinks: {
           secret: 'test-report-link-secret-0123456789abcdef',
@@ -100,6 +115,8 @@ export async function createHarness(
     app,
     logs: lines,
     blobDir,
+    secrets,
+    secretsDir,
     async call<T>(role: ApiClientRole, method: string, url: string, options: CallOptions = {}) {
       const headers: Record<string, string> = { authorization: `Bearer ${keys[role]}` };
       if (method !== 'GET' && options.idempotencyKey !== null) {
@@ -129,6 +146,7 @@ export async function createHarness(
       await app.close();
       await db.drop();
       await rm(blobDir, { recursive: true, force: true });
+      await rm(secretsDir, { recursive: true, force: true });
     },
   };
 }

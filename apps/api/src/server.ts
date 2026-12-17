@@ -4,7 +4,12 @@ import { createLogger } from '@autopilot/observability';
 import { createRedis, pingRedis, queueJobCounts } from '@autopilot/queue';
 import { HttpMetrics } from './metrics.js';
 import { LocalFsBlobStore } from '@autopilot/storage';
-import { createProviderRegistry, publishingResolver } from '@autopilot/providers';
+import {
+  createProviderRegistry,
+  EncryptedFileSecretStore,
+  parseSecretKey,
+  publishingResolver,
+} from '@autopilot/providers';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { buildApp } from './app.js';
@@ -35,6 +40,18 @@ const app = await buildApp({
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
       reportLinks: { secret: reportLinkSecret, baseUrl: config.reportLinks.baseUrl },
       metrics: { http: new HttpMetrics(), queueCounts: jobCounts },
+      // AI keys entered in the dashboard; the worker reads the same directory.
+      ...(config.secretsEncryptionKey
+        ? {
+            secrets: new EncryptedFileSecretStore({
+              dir: join(config.dataDir, 'secrets'),
+              key: parseSecretKey(config.secretsEncryptionKey),
+            }),
+          }
+        : {}),
+      aiFallback: config.creative.anthropicApiKey
+        ? { provider: 'anthropic', model: config.creative.model }
+        : null,
       publishing: {
         production: config.nodeEnv === 'production',
         environmentMode: config.publishMode,

@@ -24,11 +24,11 @@ Production loads configuration from the environment only; `.env` is read in deve
 | `REPORT_LINK_SECRET` | ≥ 32 characters. Rotating it revokes every report link. |
 | `PUBLIC_BASE_URL` | The address browsers use for report links (the proxy's HTTPS origin) |
 | `BACKUP_ENCRYPTION_KEY` | 32 bytes. **Keep a copy off the host:** a backup can't be restored without it. |
-| `SECRETS_ENCRYPTION_KEY` | Needed once provider OAuth tokens are stored |
+| `SECRETS_ENCRYPTION_KEY` | Encrypts AI keys entered on the AI keys page (and provider OAuth tokens later). **Keep a copy off the host:** without it, stored keys are unreadable and have to be entered again. |
 | `N8N_ENCRYPTION_KEY` | Encrypts n8n credentials. Back it up with the other keys. |
 | `TRUST_PROXY_HOPS` | `1` behind one reverse proxy |
 | `RATE_LIMIT_*` | Defaults: 600 reads and 120 writes per client per minute; 60 public page views and 20 failed authentications per IP per minute |
-| `ANTHROPIC_API_KEY` | The Creative Studio writer (Claude API). Without it, writing concepts and storyboards fails in production; everything else works. The worker uses it; keep it out of logs and backups of `.env` you share. |
+| `ANTHROPIC_API_KEY` | Optional fallback writer when no entry is active on the AI keys page. |
 | `CREATIVE_MODEL`, `CREATIVE_EFFORT` | Defaults `claude-opus-5-5` and `medium`. |
 | `AI_MONTHLY_BUDGET_USD` | Default 10. Writer runs are refused once the month's metered AI spend reaches it. |
 | `WORKER_CONCURRENCY` | Default 1. At most 2 per host while videos are rendered (see `docs/LOAD-TESTS.md`). |
@@ -109,7 +109,8 @@ Daily, plus before every upgrade: `pnpm backup` (`docs/BACKUP-RESTORE.md`). Copy
 ### Creative Studio
 
 `/creative` in the dashboard (see `docs/CREATIVE-STUDIO.md`). The writer runs in the worker, so check `affiliate-worker` logs when a project stays on "The writer is working".
-- **"No creative writer is configured":** set `ANTHROPIC_API_KEY` in `.env`, then `systemctl --user restart affiliate-autopilot`.
+- **"No AI key is active":** add a key on the AI keys page (`/settings/ai`) and pick it, or set `ANTHROPIC_API_KEY` in `.env` and restart.
+- **A key stopped working:** use Test on the AI keys page. The message says whether the key was refused or the model ID is unknown. Fix it there with Edit (replace the key or change the model).
 - **`AI_BUDGET_REACHED`:** this month's spend is in `GET /v1/costs` (category `content_generation`). Raise `AI_MONTHLY_BUDGET_USD` or wait for the next month.
 - **A stuck project:** the page stops waiting when the run ends. If the worker died mid-run, a new request is accepted as soon as that run is no longer `queued` or `running` in `agent_runs`.
 - **Files:** stored under the blob store's `creative/` prefix and included in backups like every other blob.

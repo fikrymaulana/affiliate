@@ -4,6 +4,8 @@ import { createPool, getEffectiveSwitches } from '@autopilot/database';
 import { createLogger } from '@autopilot/observability';
 import {
   createProviderRegistry,
+  EncryptedFileSecretStore,
+  parseSecretKey,
   publishingResolver,
   syncCapabilities,
   type CircuitBreaker,
@@ -56,6 +58,15 @@ const workers: Worker[] = [
       breakers: new Map<string, CircuitBreaker>(),
       publishing,
       aiMonthlyBudgetUsd: config.creative.monthlyBudgetUsd,
+      aiEffort: config.creative.effort,
+      ...(config.secretsEncryptionKey
+        ? {
+            secrets: new EncryptedFileSecretStore({
+              dir: join(config.dataDir, 'secrets'),
+              key: parseSecretKey(config.secretsEncryptionKey),
+            }),
+          }
+        : {}),
       blobs: new LocalFsBlobStore(join(config.dataDir, 'blobs')),
       media: {
         ffmpegPath: config.media.ffmpegPath,

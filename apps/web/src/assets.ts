@@ -196,6 +196,15 @@ video.thumb { aspect-ratio: 9 / 16; }
 pre.json { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; margin: 0; }
 fieldset.form-grid { border: 0; margin: 0; min-width: 0; }
 
+/* AI keys: the active key is one choice in a list, so it reads as radio rows, not a table. */
+.choices { border: 0; margin: 0; padding: 0; display: grid; gap: 0.5rem; min-width: 0; }
+.choice { display: flex; gap: 0.75rem; align-items: center; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; min-height: 2.75rem; min-width: 0; }
+.choice-on { border: 2px solid var(--ink); }
+.choice input { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; }
+.choice .grow { min-width: 0; overflow-wrap: anywhere; }
+.check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+
 /* Login */
 .login { max-width: 24rem; margin: 10vh auto 0; padding: 0 1rem; display: grid; gap: 1.25rem; }
 .login .panel-body { gap: 1rem; }
@@ -273,6 +282,21 @@ export const JS = `
         fallback();
       }
     });
+  });
+
+  // Choosing a key saves at once; the button stays for keyboards and no-script browsers.
+  document.querySelectorAll('form[data-autosubmit]').forEach(function (form) {
+    form.addEventListener('change', function (e) {
+      if (e.target && e.target.type === 'radio') form.requestSubmit();
+    });
+  });
+
+  // Model suggestions follow the chosen provider.
+  document.querySelectorAll('select[data-model-list]').forEach(function (select) {
+    var input = document.getElementById(select.getAttribute('data-model-list'));
+    var sync = function () { if (input) { input.setAttribute('list', 'models-' + select.value); } };
+    select.addEventListener('change', function () { sync(); if (input) input.value = ''; });
+    sync();
   });
 
   // Asks before consequential actions (emergency stop, rejecting content, cancelling).

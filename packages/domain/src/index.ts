@@ -20,3 +20,4 @@ export * from './analytics.js';
 export * from './reports.js';
 export * from './creative.js';
 export * from './creative-prompts.js';
+export * from './ai-credentials.js';

@@ -56,7 +56,7 @@ pnpm users create --username owner --role owner   # prompts for a password (12+ 
 pnpm dev:web                  # dashboard on http://127.0.0.1:3001 (set WEB_SECURE_COOKIE=false outside localhost)
 ```
 
-The dashboard (`apps/web`) is a server-rendered client of the API: product ranking and CSV import, script review and approval, video preview, publications, exceptions, reports, campaigns and the emergency stop. People log in with a username and password (`pnpm users`); the browser holds only an encrypted, HttpOnly session cookie, never an API key. The Creative Studio (`/creative`) turns a product into concepts, a storyboard and prompts for Google Flow, Gemini / Veo or any AI video tool (`docs/CREATIVE-STUDIO.md`).
+The dashboard (`apps/web`) is a server-rendered client of the API: product ranking and CSV import, script review and approval, video preview, publications, exceptions, reports, campaigns and the emergency stop. People log in with a username and password (`pnpm users`); the browser holds only an encrypted, HttpOnly session cookie, never an API key. The Creative Studio (`/creative`) turns a product into concepts, a storyboard and prompts for Google Flow, Gemini / Veo or any AI video tool (`docs/CREATIVE-STUDIO.md`). It writes with whichever AI key and model you mark active on the AI keys page: Anthropic, OpenAI or Google Gemini.
 
 | Command | Purpose |
 |---|---|
