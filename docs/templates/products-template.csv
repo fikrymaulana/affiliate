@@ -1,0 +1,2 @@
+external_product_id,title,seller_name,product_url,currency,price,commission_rate,availability,rating,review_count,sales_indicator,source_url,evidence_type,observed_at,niche_id
+EXAMPLE-delete-this-row,Example product name (delete this row),Example Official Store,https://example.com/product/123,IDR,189000,0.12,available,4.8,1250,10rb+ terjual,https://example.com/product/123,affiliate_center,2026-12-17T09:00:00+07:00,e9f79ff8-02e7-44d0-a66d-8669ba60127f

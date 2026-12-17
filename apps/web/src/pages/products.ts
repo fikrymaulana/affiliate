@@ -160,7 +160,8 @@ export function productRoutes(routes: RouteKit): void {
                 One CSV per market. Every row needs <code>title</code>, <code>source_url</code> and
                 <code>observed_at</code>, plus <code>external_product_id</code> or
                 <code>product_url</code> from TikTok. See
-                <code>research/ID/REVIEW-gadgets-draft.md</code> for every column.
+                <code>docs/PRODUCTS-CSV-GUIDE.md</code> for a step-by-step guide and
+                <code>docs/templates/products-template.csv</code> for a template.
               </p>
             </div>
           </div>
